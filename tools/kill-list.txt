@@ -1,0 +1,151 @@
+# kill-list.txt: category | phrase | what to do instead
+# Categories and weights: word 2, phrase 2, opener 3, closer 3, hedge 1, filler 1, hype 2
+# Matching is case-insensitive, on word boundaries. Spaces match any whitespace.
+# Users extend this with ./.creator/kill-list.txt. To un-ban a default entry there: allow | phrase
+#
+# Literal uses are fine ("we navigated the river"). The checker can't tell; you can.
+
+word | delve | dig into, look at
+word | delves | digs into
+word | delving | digging into
+word | tapestry | name the actual mix
+word | testament | proof
+word | realm | world, field, or cut
+word | landscape | name the market or field (fine if it's literal land)
+word | navigate | handle, get through (fine if literal)
+word | navigating | handling, getting through
+word | unlock | get, open up (fine if literal)
+word | unleash | let loose, or cut
+word | elevate | improve, lift
+word | empower | let, help
+word | seamless | smooth, or cut
+word | seamlessly | smoothly, or cut
+word | robust | strong, solid
+word | leverage | use
+word | pivotal | key, or cut
+word | crucial | cut it, or say why it matters
+word | intricate | detailed, complex
+word | multifaceted | name the sides
+word | nuanced | show the nuance
+word | vibrant | name the color or the noise
+word | bustling | busy, packed
+word | resonate | land, hit
+word | resonates | lands, hits
+word | foster | build, grow
+word | embark | start
+word | beacon | cut
+word | symphony | cut
+word | myriad | lots; better, a number
+word | plethora | lots; better, a number
+word | utilize | use
+word | utilise | use
+word | facilitate | help, run
+word | showcase | show
+word | showcasing | showing
+word | underscore | show
+word | underscores | shows
+word | boasts | has
+word | nestled | sits
+word | meticulous | careful
+word | meticulously | carefully
+word | revolutionize | change
+word | revolutionized | changed
+word | transformative | say what changed
+word | groundbreaking | new, first; or prove it
+word | cutting-edge | new
+word | game-changer | say what changed
+word | game-changing | say what changed
+word | paradigm | cut
+word | synergy | cut
+word | holistic | cut
+word | endeavor | try, job
+word | commence | start
+word | furthermore | and, also
+word | moreover | and
+word | additionally | also
+word | whilst | while
+word | amidst | in, among
+word | journey | only if someone travels
+word | ever-evolving | changing
+phrase | in today's fast-paced world | cut
+phrase | in today's world | cut
+phrase | in a world where | cut
+phrase | it's important to note | cut; just say it
+phrase | it is important to note | cut; just say it
+phrase | it's worth noting | cut; just say it
+phrase | it is worth noting | cut; just say it
+phrase | at the end of the day | cut
+phrase | a testament to | proof that
+phrase | stands as a | is a
+phrase | serves as a | is a
+phrase | plays a crucial role | say what it does
+phrase | plays a vital role | say what it does
+phrase | plays a significant role | say what it does
+phrase | rich history | give one fact from it
+phrase | the power of | cut
+phrase | the art of | cut
+phrase | deep dive | breakdown
+phrase | dive into | get into
+phrase | here's the thing | cut; say the thing
+phrase | here's the kicker | cut
+phrase | but here's the catch | "But"
+phrase | spoiler alert | cut
+phrase | little did they know | show it instead
+phrase | the rest is history | say what happened
+phrase | and that changes everything | show the change
+phrase | changed the game | say what changed
+phrase | whether you're a | pick one audience
+phrase | navigate the complexities | cut
+phrase | key takeaway | cut
+phrase | key takeaways | cut
+phrase | unlock the secrets | cut
+phrase | secret sauce | name it
+phrase | a myriad of | lots of; better, a number
+phrase | when it comes to | name the thing
+phrase | in order to | to
+phrase | due to the fact that | because
+phrase | a reminder that | cut the moral
+phrase | serves as a reminder | cut the moral
+phrase | the real lesson | trust the audience
+phrase | food for thought | cut
+opener | let's dive in | cut; just start
+opener | let's get into it | cut; just start
+opener | without further ado | cut
+opener | in this video | cut; start with the hook
+opener | in today's video | cut; start with the hook
+opener | in this article | cut
+opener | hey guys | start with the hook
+opener | welcome back to | move it later or cut
+opener | ever wondered | state the fact, or ask a sharper question
+opener | have you ever wondered | state the fact, or ask a sharper question
+opener | imagine a world | drop us into it instead
+opener | picture this | just describe it
+opener | buckle up | cut
+closer | in conclusion | cut
+closer | in summary | cut
+closer | to sum up | cut
+closer | all in all | cut
+closer | so next time you | cut the moral
+closer | the moral of the story | trust the audience
+hedge | perhaps | commit, or cut
+hedge | arguably | commit, or cut
+hedge | it could be argued | commit
+hedge | to some extent | cut
+hedge | in many ways | name one way
+hedge | it seems that | commit
+hedge | may potentially | may
+hedge | somewhat | cut
+hedge | generally speaking | cut
+hedge | one might say | say it
+filler | truly | cut
+filler | incredibly | cut, or be specific
+filler | deeply | cut
+filler | essentially | cut
+filler | quietly | cut ("quietly reshaping" is a machine tic)
+filler | very unique | unique
+hype | mind-blowing | show it; let them decide
+hype | jaw-dropping | show it; let them decide
+hype | revolutionary | say what changed
+hype | unparalleled | compare it to something real
+
+# Add niche-specific AI-slop & clickbait clichés below during onboarding.

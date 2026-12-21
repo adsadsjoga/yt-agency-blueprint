@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>{{CHANNEL_NAME}} — Full-Bleed Thumbnail (1920x1080)</title>
+  <style>
+    :root {
+      --bg: {{BG}};
+      --surface: {{SURFACE}};
+      --text-primary: {{TEXT_PRIMARY}};
+      --accent-primary: {{ACCENT_PRIMARY}};
+      --accent-secondary: {{ACCENT_SECONDARY}};
+      --font-display: '{{FONT_DISPLAY}}', 'Segoe UI', Arial, sans-serif;
+      --font-mono: '{{FONT_MONO}}', monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: var(--bg);
+    }
+    .thumb {
+      position: relative;
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: var(--bg);
+    }
+    .hero-bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: 62% center;
+      filter: contrast(1.08) saturate(1.04);
+    }
+    .scrim {
+      position: absolute;
+      inset: 0;
+      background:
+        linear-gradient(96deg, rgba(7, 9, 13, 0.94) 0%, rgba(7, 9, 13, 0.72) 38%, rgba(7, 9, 13, 0.14) 72%, rgba(7, 9, 13, 0.25) 100%),
+        linear-gradient(0deg, rgba(7, 9, 13, 0.75) 0%, rgba(7, 9, 13, 0.0) 36%);
+    }
+    .grid {
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(to right, rgba(56, 189, 248, 0.045) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(56, 189, 248, 0.045) 1px, transparent 1px);
+      background-size: 64px 64px;
+      pointer-events: none;
+    }
+    .copy {
+      position: relative;
+      z-index: 2;
+      width: 56%;
+      height: 100%;
+      padding: 88px 48px 96px 96px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+    }
+    .tag {
+      display: inline-block;
+      align-self: flex-start;
+      font-family: var(--font-mono);
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--bg);
+      background: var(--accent-primary);
+      padding: 9px 20px;
+      margin-bottom: 24px;
+      border-radius: 4px;
+    }
+    .headline {
+      font-family: var(--font-display);
+      font-size: 168px;
+      font-weight: 800;
+      line-height: 0.91;
+      letter-spacing: -0.025em;
+      text-transform: uppercase;
+      color: var(--text-primary);
+      text-shadow: 0 12px 42px rgba(0, 0, 0, 0.85);
+    }
+    .headline .accent {
+      color: var(--accent-secondary);
+      display: block;
+      margin-top: 6px;
+    }
+    .accent-bar {
+      width: 340px;
+      height: 10px;
+      background: var(--accent-secondary);
+      margin-top: 26px;
+      border-radius: 2px;
+    }
+    .subline {
+      margin-top: 24px;
+      font-family: var(--font-mono);
+      font-size: 32px;
+      color: rgba(241, 245, 249, 0.86);
+      letter-spacing: 0.06em;
+    }
+  </style>
+</head>
+<body>
+  <div class="thumb">
+    <img class="hero-bg" src="{{IMAGE_URI}}" alt="Hero" />
+    <div class="scrim"></div>
+    <div class="grid"></div>
+    <div class="copy">
+      {{TAG_BLOCK}}
+      <h1 class="headline">
+        {{LINE1}}
+        {{ACCENT_BLOCK}}
+      </h1>
+      {{BAR_BLOCK}}
+      {{SUBLINE_BLOCK}}
+    </div>
+  </div>
+</body>
+</html>

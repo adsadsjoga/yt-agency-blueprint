@@ -1,0 +1,83 @@
+#root {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--color-bg, #07090d);
+  color: var(--color-ink, #f3f5f8);
+  font-family: var(--font-body, "Inter", sans-serif);
+}
+.full { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; }
+.plate { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; object-fit: cover; }
+.scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(7, 9, 13, 0.8) 0%, rgba(7, 9, 13, 0.62) 16%, rgba(7, 9, 13, 0.4) 34%, rgba(7, 9, 13, 0.3) 44%, rgba(7, 9, 13, 0.82) 62%, rgba(7, 9, 13, 0.96) 100%);
+}
+.kick {
+  position: absolute;
+  left: 120px;
+  top: 300px;
+  padding: 8px 18px;
+  background: rgba(7, 9, 13, 0.84);
+  border-left: 6px solid var(--color-a1);
+  font-family: var(--font-mono, "JetBrains Mono", "IBM Plex Mono", monospace);
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--color-a1);
+  white-space: nowrap;
+}
+.big {
+  font-family: var(--font-display, "Space Grotesk", "Oswald", sans-serif);
+  font-weight: 700;
+  text-transform: uppercase;
+  line-height: 1.02;
+  letter-spacing: 0.005em;
+}
+.card {
+  position: absolute;
+  left: 120px;
+  width: 660px;
+  padding: 16px 24px;
+  background: rgba(7, 9, 13, 0.88);
+  border-left: 6px solid var(--color-a1);
+}
+.card.a2 { border-left-color: var(--color-a2); }
+.lbl {
+  font-family: var(--font-mono, "JetBrains Mono", "IBM Plex Mono", monospace);
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--color-a1);
+}
+.a2t { color: var(--color-a2); }
+.a1t { color: var(--color-a1); }
+.mono { font-family: var(--font-mono, "JetBrains Mono", "IBM Plex Mono", monospace); font-size: 30px; color: #c9d2de; }
+.tag {
+  position: absolute;
+  font-family: var(--font-mono, "JetBrains Mono", "IBM Plex Mono", monospace);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #9aa6b6;
+  white-space: nowrap;
+}
+.row {
+  position: absolute;
+  left: 120px;
+  width: 660px;
+  padding: 12px 22px;
+  background: rgba(7, 9, 13, 0.88);
+  border-left: 6px solid rgba(243, 245, 248, 0.25);
+}
+.row .n { font-family: var(--font-mono, "JetBrains Mono", "IBM Plex Mono", monospace); font-size: 30px; font-weight: 700; color: var(--color-a1); }
+.row .t { font-family: var(--font-display, "Space Grotesk", "Oswald", sans-serif); font-weight: 700; font-size: 50px; line-height: 1.05; text-transform: uppercase; }
+.row .s { font-family: var(--font-mono, "JetBrains Mono", "IBM Plex Mono", monospace); font-size: 28px; color: #c9d2de; margin-top: 4px; }
+/* End card */
+.end { position: absolute; left: 120px; top: 560px; width: 660px; }
+.end .ser { font-family: var(--font-mono, "JetBrains Mono", "IBM Plex Mono", monospace); font-size: 32px; font-weight: 700; letter-spacing: 0.08em; color: var(--color-a1); }
+.end .cta { font-family: var(--font-display, "Space Grotesk", "Oswald", sans-serif); font-weight: 700; font-size: 104px; line-height: 1; text-transform: uppercase; color: var(--color-a2); margin-top: 26px; }
+.end .brand { font-family: var(--font-display, "Space Grotesk", "Oswald", sans-serif); font-weight: 700; font-size: 84px; line-height: 1; letter-spacing: 0.04em; margin-top: 40px; }
+.end .slo { font-family: "Inter", sans-serif; font-size: 34px; color: #c9d2de; margin-top: 14px; }
+.end .rule { width: 120px; height: 6px; background: var(--color-a1); margin-top: 34px; }
+.nc, .unit { text-transform: none; }

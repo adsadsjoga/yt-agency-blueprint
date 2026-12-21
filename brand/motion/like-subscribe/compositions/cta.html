@@ -1,0 +1,160 @@
+<template>
+  <style>
+@font-face { font-family: 'Space Grotesk'; src: url('assets/fonts/SpaceGrotesk.ttf'); font-weight: 300 700; }
+#root {
+  --bg: #07090D; --surface: #0F172A; --text-primary: #F1F5F9; --slate: #1E293B; --muted: #94A3B8;
+  --cyan: #38BDF8; --orange: #F97316;
+  position: absolute; inset: 0; overflow: hidden; background: transparent; color: var(--text-primary);
+}
+.mono { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; text-transform: uppercase; }
+.disp { font-family: 'Space Grotesk', sans-serif; font-weight: 700; }
+
+#tag { position: absolute; left: 124px; top: 640px; font-size: 28px; letter-spacing: .16em; color: var(--cyan); white-space: nowrap;
+  text-shadow: 0 2px 12px rgba(7,9,13,.9); }
+#tag i { font-style: normal; color: var(--orange); }
+
+#panel { position: absolute; left: 120px; top: 690px; width: 1220px; height: 140px; }
+#panel-bg { position: absolute; inset: 0; background: rgba(15,23,42,.94); border: 2px solid rgba(56,189,248,.35); border-left: 6px solid var(--cyan); border-radius: 10px;
+  box-shadow: 0 18px 50px rgba(0,0,0,.55); }
+.brk { position: absolute; width: 22px; height: 22px; border-style: solid; border-width: 0; border-color: var(--cyan); }
+#brk-tr { right: -10px; top: -10px; border-right-width: 3px; border-top-width: 3px; }
+#brk-br { right: -10px; bottom: -10px; border-right-width: 3px; border-bottom-width: 3px; }
+
+#avatar { position: absolute; left: 22px; top: 18px; width: 104px; height: 104px; border-radius: 50%; overflow: hidden; border: 3px solid var(--cyan); }
+#avatar img { width: 100%; height: 100%; display: block; }
+#name { position: absolute; left: 150px; top: 26px; font-size: 36px; line-height: 44px; white-space: nowrap; }
+#handle { position: absolute; left: 152px; top: 78px; font-size: 28px; letter-spacing: .06em; color: var(--muted); white-space: nowrap; text-transform: none; }
+
+.btn { position: absolute; top: 34px; height: 72px; border-radius: 10px; }
+.st { position: absolute; inset: 0; border-radius: 10px; display: flex; align-items: center; justify-content: center; gap: 14px;
+  font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 30px; letter-spacing: .02em; white-space: nowrap; }
+.st svg { width: 34px; height: 34px; flex: none; }
+.st.on { opacity: 0; }
+
+#like { left: 640px; width: 176px; }
+#like .off { border: 3px solid rgba(241,245,249,.75); color: var(--text-primary); }
+#like .on { background: var(--cyan); color: #0B1120; border: 3px solid var(--cyan); }
+
+#sub { left: 832px; width: 262px; }
+#sub .off { background: var(--orange); color: #0B1120; }
+#sub .on { background: var(--slate); color: var(--muted); border: 3px solid #334155; }
+
+#bell { left: 1110px; width: 88px; }
+#bell .off { border: 3px solid rgba(241,245,249,.75); color: var(--text-primary); }
+#bell .on { background: var(--cyan); color: #0B1120; border: 3px solid var(--cyan); }
+
+.ring { position: absolute; left: 50%; top: 50%; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; border: 4px solid var(--cyan); opacity: 0; }
+#ring-sub { border-color: var(--orange); }
+
+#cursor { position: absolute; left: 0; top: 0; width: 44px; height: 54px; opacity: 0; }
+#cursor svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 4px 8px rgba(0,0,0,.6)); }
+  </style>
+  <div id="root" data-composition-id="cta" data-width="1920" data-height="1080">
+    <div class="mono" id="tag">// Enjoying the breakdown <i>·</i> support My YouTube Channel</div>
+
+    <div id="panel" data-layout-allow-overflow>
+      <div id="panel-bg"></div>
+      <div class="brk" id="brk-tr"></div><div class="brk" id="brk-br"></div>
+
+      <div id="avatar"><svg viewBox="0 0 100 100" width="100%" height="100%"><circle cx="50" cy="50" r="46" fill="#0F172A" stroke="#38BDF8" stroke-width="4"/><circle cx="50" cy="50" r="16" fill="none" stroke="#F97316" stroke-width="4"/></svg></div>
+      <div class="disp" id="name">My YouTube Channel</div>
+      <div class="mono" id="handle">@MyChannel</div>
+
+      <div class="btn" id="like" data-layout-allow-overlap>
+        <div class="st off" id="like-off">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 10v11H3V10h4Zm0 0 4-8c1.7 0 3 1.3 3 3v3h5.2c1.2 0 2.1 1.1 1.9 2.3l-1.4 8.3c-.2 1-1 1.4-1.9 1.4H7"/></svg>
+          <span>Like</span>
+        </div>
+        <div class="st on" id="like-on">
+          <svg id="thumb" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 10v11H3V10h4Zm0 0 4-8c1.7 0 3 1.3 3 3v3h5.2c1.2 0 2.1 1.1 1.9 2.3l-1.4 8.3c-.2 1-1 1.4-1.9 1.4H7"/></svg>
+          <span>Liked</span>
+        </div>
+        <div class="ring" id="ring-like"></div>
+      </div>
+
+      <div class="btn" id="sub" data-layout-allow-overlap>
+        <div class="st off" id="sub-off"><span>Subscribe</span></div>
+        <div class="st on" id="sub-on">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9.5 18 20 6"/></svg>
+          <span>Subscribed</span>
+        </div>
+        <div class="ring" id="ring-sub"></div>
+      </div>
+
+      <div class="btn" id="bell" data-layout-allow-overlap>
+        <div class="st off" id="bell-off">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2Z"/><path d="M10 21h4"/></svg>
+        </div>
+        <div class="st on" id="bell-on">
+          <svg id="bell-icon" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2Z"/><path d="M10 21h4" fill="none"/></svg>
+        </div>
+        <div class="ring" id="ring-bell"></div>
+      </div>
+    </div>
+
+    <div id="cursor" data-layout-allow-overflow data-layout-allow-occlusion>
+      <svg viewBox="0 0 22 27"><path d="M1 1 L1 22 L6.5 17 L10.5 25.5 L14 24 L10 15.8 L17.5 15.8 Z" fill="#F1F5F9" stroke="#07090D" stroke-width="1.6" stroke-linejoin="round"/></svg>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const tl = gsap.timeline({ paused: true });
+
+      // button centres in frame pixels (panel at 120,690; buttons top 34, h 72) — sits above the episode captions (y ~900–1024)
+      const P = { like: [120 + 640 + 88, 760], sub: [120 + 832 + 131, 760], bell: [120 + 1110 + 44, 760] };
+      const tip = (p) => ({ x: p[0] + 6, y: p[1] + 4 });
+
+      // ---- initial states
+      gsap.set("#cursor", { x: 1560, y: 1000 });
+
+      // ---- panel in (0 → 0.65)
+      tl.fromTo("#panel-bg", { clipPath: "inset(0 100% 0 0 round 10px)" }, { clipPath: "inset(0 0% 0 0 round 10px)", duration: 0.5, ease: "expo.out" }, 0.0);
+      tl.fromTo(".brk", { opacity: 0, scale: 1.8 }, { opacity: 1, scale: 1, duration: 0.35, ease: "power3.out", stagger: 0.06 }, 0.3);
+      tl.fromTo("#tag", { opacity: 0, x: -20 }, { opacity: 1, x: 0, duration: 0.4, ease: "power3.out" }, 0.12);
+      tl.fromTo("#avatar", { scale: 0.4, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.45, ease: "back.out(2)" }, 0.12);
+      tl.fromTo("#name, #handle", { opacity: 0, x: -16 }, { opacity: 1, x: 0, duration: 0.4, ease: "power3.out", stagger: 0.06 }, 0.22);
+      tl.fromTo(".btn", { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.4, ease: "power3.out", stagger: 0.08 }, 0.32);
+
+      // ---- cursor helper: move, then a press dip on arrival
+      const press = (at) => {
+        tl.to("#cursor", { scale: 0.82, duration: 0.07, ease: "power2.in", transformOrigin: "0% 0%" }, at);
+        tl.to("#cursor", { scale: 1, duration: 0.14, ease: "power2.out", transformOrigin: "0% 0%" }, at + 0.07);
+      };
+      const ring = (sel, at) => tl.fromTo(sel, { scale: 0.55, opacity: 0.9 }, { scale: 1.6, opacity: 0, duration: 0.55, ease: "power2.out", immediateRender: false }, at);
+      const flip = (off, on, btn, at) => {
+        tl.to(off, { opacity: 0, duration: 0.12, ease: "none" }, at);
+        tl.to(on, { opacity: 1, duration: 0.12, ease: "none" }, at);
+        tl.fromTo(btn, { scale: 0.92 }, { scale: 1, duration: 0.35, ease: "back.out(3)", immediateRender: false }, at);
+      };
+
+      tl.to("#cursor", { opacity: 1, duration: 0.2, ease: "none" }, 0.9);
+      tl.to("#cursor", { ...tip(P.like), duration: 0.6, ease: "power3.inOut" }, 0.9);
+      press(1.5);
+      flip("#like-off", "#like-on", "#like", 1.55);
+      ring("#ring-like", 1.55);
+      tl.fromTo("#thumb", { rotation: -24, scale: 0.6, transformOrigin: "30% 80%" }, { rotation: 0, scale: 1, duration: 0.45, ease: "back.out(3)", immediateRender: false }, 1.55);
+
+      tl.to("#cursor", { ...tip(P.sub), duration: 0.5, ease: "power3.inOut" }, 1.95);
+      press(2.5);
+      flip("#sub-off", "#sub-on", "#sub", 2.55);
+      ring("#ring-sub", 2.55);
+
+      tl.to("#cursor", { ...tip(P.bell), duration: 0.4, ease: "power3.inOut" }, 2.9);
+      press(3.35);
+      flip("#bell-off", "#bell-on", "#bell", 3.4);
+      ring("#ring-bell", 3.4);
+      tl.to("#bell-icon", { keyframes: { rotation: [0, -22, 18, -14, 10, -5, 0] }, duration: 0.8, ease: "none", transformOrigin: "50% 10%" }, 3.4);
+
+      tl.to("#cursor", { x: 1580, y: 1000, duration: 0.6, ease: "power2.in" }, 3.95);
+      tl.to("#cursor", { opacity: 0, duration: 0.2, ease: "none" }, 4.35);
+
+      // ---- out (6.2 → 6.85): everything leaves, last frame fully transparent
+      tl.to(".btn", { opacity: 0, y: 14, duration: 0.25, ease: "power2.in", stagger: 0.04 }, 6.2);
+      tl.to("#name, #handle, #avatar, .brk, #tag", { opacity: 0, duration: 0.25, ease: "power2.in" }, 6.25);
+      tl.to("#panel-bg", { clipPath: "inset(0 0% 0 100% round 10px)", duration: 0.45, ease: "expo.in" }, 6.35);
+
+      window.__timelines = window.__timelines || {};
+      window.__timelines["cta"] = tl;
+    })();
+  </script>
+</template>

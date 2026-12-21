@@ -1,0 +1,36 @@
+# Credentials & secrets (NEVER commit)
+auth/
+.env
+*.secret.json
+*client_secret*.json
+*token*.json
+
+# Temporary caches & imports
+_cache_media/
+_import/
+_blueprint_dist/
+.creator/
+
+# Heavy renders, HyperFrames build/cache dirs & Node deps
+episodes/**/renders/
+episodes/**/.hyperframes/
+episodes/**/.media/
+episodes/**/.thumbnails/
+episodes/**/.transcode-cache/
+episodes/**/.waveform-cache/
+episodes/**/out/
+episodes/**/delivery/
+renders/
+node_modules/
+
+# Python caches & virtualenvs
+__pycache__/
+*.py[cod]
+.venv*/
+venv/
+
+# OS / IDE clutter
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log

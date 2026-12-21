@@ -1,0 +1,5 @@
+# Optional GPU/Expressive TTS dependencies (for tools/tts_chatterbox.py)
+# Install PyTorch matching your CUDA version first, then:
+#   pip install -r requirements-gpu.txt
+chatterbox-tts
+torch

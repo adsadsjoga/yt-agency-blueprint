@@ -1,0 +1,34 @@
+{
+  "channel": "my-channel",
+  "owner": "Owner",
+  "cadence_target": {
+    "longs_per_week": 1,
+    "shorts_per_day": 1
+  },
+  "tasks": [],
+  "routines": [
+    {
+      "id": "weekly-intel",
+      "schedule": "CRON 0 9 * * 1",
+      "owner": "head-of-analytics + competitor-specialist + ceo",
+      "status": "active",
+      "actions": [
+        "python tools/competitor_freq.py --limit 10",
+        "python tools/yt_analytics.py",
+        "python tools/yt_sync.py",
+        "atualizar ops/ANALYTICS_LOG.md, ops/COMPETITOR_FREQUENCY.md, ops/CALENDAR.md e ops/tasks.json"
+      ]
+    },
+    {
+      "id": "weekly-hr-review",
+      "schedule": "CRON 0 18 * * 0",
+      "owner": "rh-organizacional + guardiao-sync-seguranca",
+      "status": "active",
+      "actions": [
+        "python tools/audit_state.py",
+        "cruzar ops/CALENDAR.md, HANDOFF.md, ops/tasks.json e disco",
+        "atualizar ops/HR_LOG.md"
+      ]
+    }
+  ]
+}

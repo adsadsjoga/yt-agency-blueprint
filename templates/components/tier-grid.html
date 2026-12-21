@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Channel Template — Tier List Grid (9:16)</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700&family=JetBrains+Mono:wght@700&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #07090D;
+      --surface: #0F172A;
+      --paper-tech: #E8EEF5;
+      --accent-primary: #38BDF8;
+      --accent-secondary: #F97316;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1080px;
+      height: 1920px;
+      background: var(--bg);
+      color: var(--paper-tech);
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+    }
+    /* Strict Shorts safe zone: x 120..888 (width 768px), y 288..1248 (height 960px) */
+    .safe-stage {
+      position: absolute;
+      left: 120px;
+      top: 288px;
+      width: 768px;
+      height: 960px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      border-bottom: 2px solid rgba(56, 189, 248, 0.25);
+      padding-bottom: 12px;
+    }
+    .title {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 46px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      line-height: 1.05;
+    }
+    .title span { color: var(--accent-primary); }
+    .chip {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 20px;
+      padding: 4px 12px;
+      background: var(--surface);
+      color: var(--accent-primary);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 6px;
+    }
+    .grid {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      flex: 1;
+    }
+    .row {
+      display: grid;
+      grid-template-columns: 96px 1fr;
+      flex: 1;
+      border: 2px solid rgba(56, 189, 248, 0.22);
+      border-radius: 10px;
+      overflow: hidden;
+      background: rgba(15, 23, 42, 0.72);
+    }
+    .tier-badge {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 48px;
+      font-weight: 700;
+      color: var(--bg);
+    }
+    .tier-s { background: var(--accent-secondary); }
+    .tier-a { background: var(--accent-primary); }
+    .tier-b { background: #64748B; color: #F1F5F9; }
+    .tier-c { background: #334155; color: #F1F5F9; }
+    .tier-f { background: #991B1B; color: #F1F5F9; }
+    .slot {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 18px;
+      flex-wrap: wrap;
+    }
+    .item-card {
+      background: var(--paper-tech);
+      color: var(--bg);
+      font-size: 22px;
+      font-weight: 700;
+      padding: 10px 16px;
+      border-radius: 8px;
+      box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.65);
+    }
+  </style>
+</head>
+<body data-duration="30" data-fps="30">
+  <div class="safe-stage">
+    <div class="header">
+      <div class="title" data-var-text="tier_title">ROCKET ENGINES <span>TIER LIST</span></div>
+      <div class="chip" data-var-text="series_chip">PROPULSION AUDIT</div>
+    </div>
+    <div class="grid">
+      <div class="row"><div class="tier-badge tier-s">S</div><div class="slot"><div class="item-card" id="item-s" data-var-text="item_s">Full-Flow Staged (Methalox)</div></div></div>
+      <div class="row"><div class="tier-badge tier-a">A</div><div class="slot"><div class="item-card" id="item-a" data-var-text="item_a">Hydrolox Expander</div></div></div>
+      <div class="row"><div class="tier-badge tier-b">B</div><div class="slot"><div class="item-card" id="item-b" data-var-text="item_b">Gas-Generator Kerolox</div></div></div>
+      <div class="row"><div class="tier-badge tier-c">C</div><div class="slot"><div class="item-card" id="item-c" data-var-text="item_c">Solid Boosters</div></div></div>
+      <div class="row"><div class="tier-badge tier-f">F</div><div class="slot"><div class="item-card" id="item-f" data-var-text="item_f">Single-Stage-to-Orbit (Chemical)</div></div></div>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    // Start with controversial F-tier hit in first 2s to hook comments
+    tl.from('#item-f', { x: 120, scale: 1.15, opacity: 0, duration: 0.35, ease: 'back.out(1.6)' }, 0.8)
+      .from('#item-c', { x: 120, opacity: 0, duration: 0.3, ease: 'power3.out' }, 5.0)
+      .from('#item-b', { x: 120, opacity: 0, duration: 0.3, ease: 'power3.out' }, 9.5)
+      .from('#item-a', { x: 120, opacity: 0, duration: 0.3, ease: 'power3.out' }, 14.0)
+      .from('#item-s', { x: 120, scale: 1.15, opacity: 0, duration: 0.4, ease: 'back.out(1.7)' }, 19.0);
+    window.__hfTimeline = tl;
+  </script>
+</body>
+</html>

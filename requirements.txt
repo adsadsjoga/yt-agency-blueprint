@@ -1,0 +1,11 @@
+# Core Python dependencies for YouTube Agency + HyperFrames tooling (Python 3.10+)
+kokoro-onnx>=0.4.0
+soundfile>=0.12.1
+numpy>=1.24.0
+espeakng-loader>=0.2.4
+faster-whisper>=1.0.0
+
+# YouTube Data API v3 + YouTube Analytics API v2
+google-auth>=2.29.0
+google-auth-oauthlib>=1.2.0
+google-api-python-client>=2.125.0

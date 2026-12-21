@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Channel Template — Reconstructed Comment Card (9:16)</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #07090D;
+      --surface: #0F172A;
+      --paper-tech: #E8EEF5;
+      --accent-primary: #38BDF8;
+      --accent-secondary: #F97316;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1080px;
+      height: 1920px;
+      background: transparent;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+    }
+    /* Strict Shorts safe zone: x 120..888 (width 768px), y 288..540 */
+    .comment-zone {
+      position: absolute;
+      left: 120px;
+      top: 288px;
+      width: 768px;
+    }
+    .series-pill {
+      display: inline-block;
+      background: var(--accent-primary);
+      color: var(--bg);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 6px 16px;
+      border-radius: 6px;
+      margin-bottom: 14px;
+      box-shadow: 4px 4px 0 rgba(7, 9, 13, 0.9);
+    }
+    .comment-card {
+      background: var(--surface);
+      color: #F1F5F9;
+      border: 2px solid var(--accent-primary);
+      border-radius: 16px;
+      padding: 24px 28px;
+      box-shadow: 10px 10px 0 rgba(7, 9, 13, 0.92);
+      transform-origin: top center;
+    }
+    .comment-header {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+    .avatar {
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      background: var(--accent-secondary);
+      color: var(--bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 22px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .meta {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.2;
+    }
+    .handle {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--accent-primary);
+    }
+    .sub {
+      font-size: 16px;
+      font-weight: 600;
+      color: #94A3B8;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    .comment-body {
+      font-size: 32px;
+      font-weight: 700;
+      line-height: 1.28;
+      color: #F1F5F9;
+    }
+    .comment-body .accent {
+      background: rgba(249, 115, 22, 0.25);
+      color: #FDBA74;
+      padding: 0 6px;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body data-duration="35" data-fps="30">
+  <div class="comment-zone">
+    <div class="series-pill" data-var-text="series_pill">REPLY · PART 01</div>
+    <div class="comment-card" id="card">
+      <div class="comment-header">
+        <div class="avatar" data-var-text="avatar_initial">A</div>
+        <div class="meta">
+          <span class="handle" data-var-text="comment_author">@aero_viewer</span>
+          <span class="sub">YouTube Comment</span>
+        </div>
+      </div>
+      <div class="comment-body" data-var-text="comment_text">
+        "Wait — doesn't a rocket just <span class="accent">push against the air</span> behind it?"
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.from('.series-pill', { y: -18, opacity: 0, duration: 0.25, ease: 'power3.out' }, 0)
+      .from('#card', { y: 24, scale: 0.94, opacity: 0, duration: 0.35, ease: 'back.out(1.4)' }, 0.08);
+    window.__hfTimeline = tl;
+  </script>
+</body>
+</html>

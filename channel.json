@@ -1,0 +1,82 @@
+{
+  "slug": "my-channel",
+  "name": "My YouTube Channel",
+  "slogan": "Replace during onboarding.",
+  "handle": "@MyChannel",
+  "language": "en",
+  "niche": "Define during onboarding",
+  "status": "onboarding",
+  "studio": {
+    "runner": "antigravity"
+  },
+  "ports": {
+    "dashboard": 8213,
+    "renderQueue": 8212
+  },
+  "playlists": [
+    "main-series",
+    "standalone",
+    "shorts"
+  ],
+  "voice": {
+    "provider": "kokoro",
+    "default": "kokoro-am_puck",
+    "voiceId": "am_puck",
+    "script": "tools/tts_kokoro.py",
+    "lang": "en-us",
+    "speed": 1.0,
+    "castFile": "brand/cast.json",
+    "pronunciationFile": "brand/pronunciation.json"
+  },
+  "audio": {
+    "targetLufs": -14.5,
+    "truePeakCeiling": -1.0
+  },
+  "theme": {
+    "preset": "dark-editorial",
+    "colors": {
+      "bg": "#07090D",
+      "surface": "#0F172A",
+      "paperTech": "#E8EEF5",
+      "textPrimary": "#F1F5F9",
+      "textOnLight": "#0B1120",
+      "accentPrimary": "#38BDF8",
+      "accentSecondary": "#F97316"
+    },
+    "fonts": {
+      "display": "Space Grotesk",
+      "mono": "JetBrains Mono",
+      "body": "Inter"
+    }
+  },
+  "paths": {
+    "episodes": "episodes",
+    "ops": "ops",
+    "research": "research",
+    "templates": "templates",
+    "brandAssets": "brand",
+    "auth": "auth"
+  },
+  "rules": {
+    "zeroIntroBumpers": true,
+    "minLongMinutes": 8,
+    "idealLongMinutes": [
+      10,
+      15
+    ],
+    "requireDualUnits": false,
+    "requireEverydayScale": true,
+    "safeZoneShorts": {
+      "xMin": 120,
+      "xMax": 888,
+      "yMin": 288,
+      "yMax": 1248
+    }
+  },
+  "youtube": {
+    "channelId": "",
+    "channelUrl": "",
+    "categoryId": "22",
+    "defaultTags": []
+  }
+}
