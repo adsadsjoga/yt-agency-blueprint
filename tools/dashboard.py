@@ -27,6 +27,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
 EPISODES_DIR = ROOT / "episodes"
+BRAND_DIR = ROOT / "brand"
 OPS_DIR = ROOT / "ops"
 _CFG_INIT = json.loads((ROOT / "channel.json").read_text(encoding="utf-8")) if (ROOT / "channel.json").is_file() else {}
 PORT = int((_CFG_INIT.get("ports") or {}).get("dashboard", 8213))
@@ -224,6 +225,62 @@ def _episode_dirs() -> list[tuple[str, str, Path]]:
     return items
 
 
+def _trim_word(text: str, limit: int = 280) -> str:
+    clean = re.sub(r"\s+", " ", (text or "").strip())
+    if len(clean) <= limit:
+        return clean
+    cut = clean[:limit].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return (cut or clean[:limit]) + "…"
+
+
+def _find_local_thumb_url(proj: Path, rel: str, is_short: bool) -> str | None:
+    """Return /media/... URL for local cover/thumb to avoid YouTube hqdefault 4:3 letterboxing."""
+    candidates = (
+        ("cover.png", "cover.jpg", "short-cover.png", "short-cover.jpg", "thumb-a.png")
+        if is_short
+        else ("thumb-a.png", "thumb-a.jpg", "thumb.png", "thumb.jpg", "cover.png")
+    )
+    for name in candidates:
+        fp = proj / name
+        if fp.is_file():
+            return f"/media/{rel}/{name}"
+    return None
+
+
+def _extract_episode_alerts(proj: Path, cal: dict | None) -> tuple[list[str], list[str]]:
+    """Split explicit publishing blockers/fact-errors (alerts) from informational notes (reviewNotes)."""
+    alerts: list[str] = []
+    notes: list[str] = []
+    if cal:
+        st = (cal.get("statusText") or "").strip()
+        if re.search(r"\bRETIDO\b|erros?\s+de\s+fato|DO\s+NOT\s+UPLOAD|⚠️", st, re.IGNORECASE):
+            alerts.append(f"Calendário: {_trim_word(st, 280)}")
+    review = proj / "REVIEW.md"
+    if review.is_file():
+        in_sec = False
+        crit_re = re.compile(
+            r"is\s+wrong|do\s+not\s+post|do\s+not\s+upload|must\s+be\s+published|erro\s+de\s+fato|blocker|white\s+dwarf",
+            re.IGNORECASE,
+        )
+        for line in review.read_text(encoding="utf-8", errors="ignore").splitlines():
+            s = line.strip()
+            if s.startswith("## "):
+                in_sec = bool(re.match(r"^##\s+(?:Decide before publishing|Blockers?\s+for\s+publishing)\b", s, re.IGNORECASE))
+                continue
+            if in_sec and s.startswith("- "):
+                cleaned = s[2:].replace("**", "").strip()
+                if not cleaned:
+                    continue
+                msg = f"REVIEW: {_trim_word(cleaned, 280)}"
+                if crit_re.search(cleaned):
+                    if len(alerts) < 5:
+                        alerts.append(msg)
+                else:
+                    if len(notes) < 5:
+                        notes.append(msg)
+    return alerts, notes
+
+
 def build_pipeline(cal_slots: list[dict], yt_videos: list[dict], act_render: dict | None) -> list[dict]:
     cal_by_path = {s["episodePath"]: s for s in cal_slots if s["episodePath"]}
     yt_by_id = {v["id"]: v for v in yt_videos if v.get("id")}
@@ -308,12 +365,18 @@ def build_pipeline(cal_slots: list[dict], yt_videos: list[dict], act_render: dic
             stage = "empty"
             stage_label = "Pasta inicial"
 
+        is_short = series == "shorts" or rel.endswith("/short") or series == "standalone"
+        alerts, review_notes = _extract_episode_alerts(proj, cal)
+        local_thumb = _find_local_thumb_url(proj, rel, is_short)
         pipeline.append(
             {
                 "series": series,
                 "path": rel,
                 "name": proj.name,
-                "isShort": series == "shorts" or rel.endswith("/short") or series == "standalone",
+                "isShort": is_short,
+                "localThumbUrl": local_thumb,
+                "alerts": alerts,
+                "reviewNotes": review_notes,
                 "steps": {
                     "script": has_script,
                     "audio": has_audio,
@@ -358,22 +421,25 @@ def build_pipeline(cal_slots: list[dict], yt_videos: list[dict], act_render: dic
     return pipeline
 
 
-def _expand_long_alias(raw: str, known_paths: set[str]) -> str | None:
-    """Resolve short aliases like 'ca/ep02', 'pe/ep06', or 'ep-02-falcon-heavy' to episode rel paths."""
-    val = (raw or "").strip().strip("`.,;:)(")
-    if not val:
-        return None
-    if val in known_paths:
-        return val
-    cfg = _read_json(ROOT / "channel.json", {})
+def _build_playlist_prefixes(channel_cfg: dict) -> dict[str, str]:
     prefixes: dict[str, str] = {}
-    for pl in cfg.get("playlists", []):
+    for pl in channel_cfg.get("playlists", []):
         if pl in ("shorts", "standalone"):
             continue
         parts = [w for w in pl.split("-") if w]
         if len(parts) >= 2:
             abbr = "".join(w[0] for w in parts) + "/"
             prefixes.setdefault(abbr, pl + "/")
+    return prefixes
+
+
+def _expand_long_alias(raw: str, known_paths: set[str], prefixes: dict[str, str]) -> str | None:
+    """Resolve short aliases like 'ca/ep02', 'pe/ep06', or 'ep-02-falcon-heavy' to episode rel paths."""
+    val = (raw or "").strip().strip("`.,;:)(")
+    if not val:
+        return None
+    if val in known_paths:
+        return val
     for short_p, full_p in prefixes.items():
         if val.startswith(short_p):
             cand = full_p + val[len(short_p):]
@@ -390,6 +456,7 @@ def build_related_checklist(
     pipeline: list[dict],
     yt_videos: list[dict],
     sq_items: list[dict],
+    prefixes: dict[str, str] | None = None,
 ) -> list[dict]:
     """Track Shorts Tipo 3 (bridge) -> Long Related Video status."""
     known_paths = {p["path"] for p in pipeline}
@@ -401,6 +468,7 @@ def build_related_checklist(
         for it in sq_items
         if it.get("platform") == "youtube" and it.get("episodeSlug")
     }
+    alias_prefixes = prefixes or {}
 
     rows: list[dict] = []
     seen_paths: set[str] = set()
@@ -437,7 +505,7 @@ def build_related_checklist(
                 if token in yt_by_id:
                     target_yt_id = token
                 else:
-                    target_path = _expand_long_alias(token, known_paths)
+                    target_path = _expand_long_alias(token, known_paths, alias_prefixes)
         if not target_path and not target_yt_id:
             ep_dir = EPISODES_DIR / ep_path
             if ep_dir.is_dir():
@@ -453,9 +521,14 @@ def build_related_checklist(
                 target_yt_id = target_pipe["youtube"].get("id")
 
         target_yt = yt_by_id.get(target_yt_id) if target_yt_id else None
-        if explicit_rel:
+        manual_rel = _read_json(OPS_DIR / "related_links.json", {})
+        is_manual_linked = bool(isinstance(manual_rel, dict) and manual_rel.get(ep_path))
+        if (explicit_rel or is_manual_linked) and target_yt:
             rv_status = "linked"
-            rv_label = "Registrado"
+            rv_label = "Ligado ✓" if is_manual_linked else "Registrado"
+        elif explicit_rel or is_manual_linked:
+            rv_status = "linked_waiting"
+            rv_label = "Registrado (aguard. Longo)"
         elif short_yt and target_yt:
             rv_status = "pending_studio"
             rv_label = "Ligar no Studio"
@@ -497,29 +570,38 @@ def get_state(force: bool = False) -> dict:
     act_render = active_render()
     cal_slots, cal_weeks, next_up = parse_calendar()
     pipeline = build_pipeline(cal_slots, yt_videos, act_render)
-    related_checklist = build_related_checklist(cal_slots, pipeline, yt_videos, sq_items)
+    playlist_prefixes = _build_playlist_prefixes(channel_cfg)
+    related_checklist = build_related_checklist(cal_slots, pipeline, yt_videos, sq_items, playlist_prefixes)
+    tasks_list = tasks_cfg.get("tasks", []) if isinstance(tasks_cfg, dict) else []
 
     platform_summary: dict[str, dict] = {}
     for plat in ("youtube", "tiktok", "x"):
         plat_items = [it for it in sq_items if it.get("platform") == plat]
         status_counts: dict[str, int] = {}
-        blocked_note: str | None = None
+        blocked_notes: list[str] = []
         for it in plat_items:
             st_key = str(it.get("status") or "unknown")
             status_counts[st_key] = status_counts.get(st_key, 0) + 1
-            if st_key == "blocked_auth" and not blocked_note and it.get("note"):
-                blocked_note = str(it.get("note"))
+            if st_key == "blocked_auth" and it.get("note"):
+                nt = str(it.get("note"))
+                if nt not in blocked_notes:
+                    blocked_notes.append(nt)
         platform_summary[plat] = {
             "total": len(plat_items),
             "statuses": status_counts,
-            "blockedNote": blocked_note,
+            "blockedNote": blocked_notes[0] if blocked_notes else None,
+            "blockedNoteCount": len(blocked_notes),
         }
 
+    content_alerts = sum(1 for p in pipeline if p.get("alerts"))
+    open_tasks = sum(1 for t in tasks_list if t.get("status") != "done")
     counts = {
         "scheduledYt": sum(1 for v in yt_videos if v.get("publishAt")),
         "totalYt": len(yt_videos),
         "readyUpload": sum(1 for p in pipeline if p["stage"] == "ready_upload"),
         "reRender": sum(1 for p in pipeline if p["stage"] == "re_render"),
+        "contentAlerts": content_alerts,
+        "openTasks": open_tasks,
         "inProd": sum(1 for p in pipeline if p["stage"] in ("in_html", "pre_prod", "rendering")),
         "totalEpisodes": len(pipeline),
         "socialTotal": len(sq_items),
@@ -560,6 +642,8 @@ def get_state(force: bool = False) -> dict:
             "items": sq_items,
         },
         "relatedChecklist": related_checklist,
+        "tasks": tasks_list,
+        "routines": tasks_cfg.get("routines", []) if isinstance(tasks_cfg, dict) else [],
         "pipeline": pipeline,
     }
     _STATE_CACHE["ts"] = time.time()
@@ -867,35 +951,46 @@ HTML = r"""<!doctype html>
   }
   .wrap { max-width: 1240px; margin: 0 auto; }
 
-  /* Header */
+  /* Hero Banner Header */
   header {
+    position: relative; overflow: hidden;
     display: flex; justify-content: space-between; align-items: center;
-    gap: 16px; flex-wrap: wrap; margin-bottom: 24px;
-    padding-bottom: 20px; border-bottom: 1px solid var(--border);
+    gap: 18px; flex-wrap: wrap; margin-bottom: 22px;
+    padding: 22px 24px;
+    border-radius: 16px;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    background:
+      linear-gradient(95deg, rgba(7, 9, 13, 0.93) 0%, rgba(7, 9, 13, 0.70) 52%, rgba(7, 9, 13, 0.88) 100%),
+      url('/brand/social-banners/x_twitter_header_1500x500.png') center / cover no-repeat;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   }
-  .brand { display: flex; align-items: center; gap: 14px; }
+  .brand { display: flex; align-items: center; gap: 15px; position: relative; z-index: 1; }
   .logo {
-    width: 42px; height: 42px; border-radius: 12px;
-    background: linear-gradient(135deg, rgba(56,189,248,0.18), rgba(249,115,22,0.12));
-    border: 1px solid rgba(56, 189, 248, 0.35);
+    width: 52px; height: 52px; border-radius: 14px; overflow: hidden; flex-shrink: 0;
+    background: rgba(15, 23, 42, 0.9);
+    border: 1px solid rgba(56, 189, 248, 0.45);
     display: grid; place-items: center; color: var(--sky);
-    box-shadow: 0 0 24px rgba(56, 189, 248, 0.14);
+    box-shadow: 0 0 26px rgba(56, 189, 248, 0.22);
   }
+  .logo img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .brand h1 {
     font-family: 'Space Grotesk', system-ui, sans-serif;
-    font-size: 21px; font-weight: 700; letter-spacing: -0.02em;
+    font-size: 22px; font-weight: 700; letter-spacing: -0.02em;
     display: flex; align-items: center; gap: 10px;
     text-wrap: balance;
   }
   .handle-pill {
     font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 500;
-    color: var(--sky); background: rgba(56, 189, 248, 0.1);
-    border: 1px solid rgba(56, 189, 248, 0.25);
-    padding: 2px 8px; border-radius: 999px;
+    color: var(--sky); background: rgba(7, 9, 13, 0.65);
+    border: 1px solid rgba(56, 189, 248, 0.32);
+    padding: 2px 9px; border-radius: 999px;
+    backdrop-filter: blur(6px);
   }
-  .brand p { color: var(--muted); font-size: 12.5px; margin-top: 3px; text-wrap: pretty; }
+  .brand p { color: #CBD5E1; font-size: 12.5px; margin-top: 4px; text-wrap: pretty; }
+  .brand .slogan { color: var(--muted); font-size: 12px; font-style: italic; margin-top: 2px; }
 
-  .actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; position: relative; z-index: 1; }
+  header .btn { background: rgba(13, 20, 34, 0.78); backdrop-filter: blur(8px); }
   button, .btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 7px;
     min-height: 38px;
@@ -1060,28 +1155,28 @@ HTML = r"""<!doctype html>
   .step-chip.yt { background: rgba(34,197,94,0.16); color: #86EFAC; border-color: rgba(34,197,94,0.35); }
   .step-chip.warn { background: rgba(250,204,21,0.16); color: #FDE047; border-color: rgba(250,204,21,0.35); }
 
-  /* YouTube Summary & YPP Bar */
-  .yt-summary {
+  /* YouTube Compact Summary & YPP Strip */
+  .yt-strip {
     background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-    padding: 16px 18px; margin-bottom: 18px;
-    display: flex; flex-direction: column; gap: 14px;
+    margin-bottom: 14px; overflow: hidden;
   }
-  .yt-summary-top {
+  .yt-strip summary {
+    list-style: none; cursor: pointer; padding: 11px 16px;
     display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap;
+    transition: background-color 0.14s ease;
   }
-  .yt-summary-stats {
-    display: flex; gap: 22px; flex-wrap: wrap; align-items: baseline;
-  }
-  .yt-stat-box .lbl {
-    font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted);
-  }
-  .yt-stat-box .val {
-    font-family: 'Space Grotesk', system-ui, sans-serif; font-size: 20px; font-weight: 700;
-    color: var(--text); font-variant-numeric: tabular-nums; margin-top: 2px;
-  }
-  .yt-stat-box .val span { color: var(--muted); font-size: 12px; font-weight: 500; }
+  .yt-strip summary:hover { background: rgba(56, 189, 248, 0.04); }
+  .yt-strip summary::-webkit-details-marker { display: none; }
+  .yt-strip summary:focus-visible { outline: 2px solid var(--sky); outline-offset: -2px; }
+  .yt-strip-stats { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; font-variant-numeric: tabular-nums; }
+  .yt-strip-item { font-size: 12.5px; color: var(--muted); display: inline-flex; align-items: baseline; gap: 6px; }
+  .yt-strip-item strong { font-family: 'Space Grotesk', system-ui, sans-serif; font-size: 16px; color: var(--text); font-weight: 700; }
+  .yt-strip-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .yt-strip-caret { color: var(--sky); font-size: 11px; transition: transform 0.16s ease-out; display: inline-block; }
+  .yt-strip[open] .yt-strip-caret { transform: rotate(90deg); }
+  .yt-strip-body { border-top: 1px solid var(--border); padding: 12px 16px 14px; display: flex; flex-direction: column; gap: 10px; }
   .yt-lag-note { font-size: 12px; color: var(--muted); text-wrap: pretty; }
-  .ypp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .ypp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   @media (max-width: 760px) { .ypp-grid { grid-template-columns: 1fr; } }
   .ypp-card {
     background: rgba(7, 9, 13, 0.45); border: 1px solid var(--border); border-radius: 10px;
@@ -1093,6 +1188,26 @@ HTML = r"""<!doctype html>
   .ypp-bar { height: 5px; border-radius: 999px; background: rgba(148, 163, 184, 0.14); overflow: hidden; }
   .ypp-fill { height: 100%; border-radius: 999px; background: var(--sky); transition: width 0.35s ease-out; }
   .ypp-fill.orange { background: var(--orange); }
+
+  /* YouTube Controls Bar */
+  .yt-controls { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .yt-controls .filters { margin-bottom: 0; flex: 1; }
+  .yt-sec-head {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    margin: 18px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border);
+  }
+  .yt-sec-head h3 {
+    font-family: 'Space Grotesk', system-ui, sans-serif; font-size: 13px;
+    text-transform: uppercase; letter-spacing: 0.05em; color: var(--sky);
+    display: inline-flex; align-items: center; gap: 8px; text-wrap: balance;
+  }
+  .yt-sec-head.pub h3 { color: #4ADE80; }
+  .yt-sec-head.priv h3 { color: #FDE047; }
+  .yt-sublabel {
+    font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
+    margin: 12px 0 8px;
+  }
 
   /* Distribution Tab */
   .dist-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
@@ -1128,20 +1243,42 @@ HTML = r"""<!doctype html>
 
   /* YouTube Cards */
   .grid-yt { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+  .grid-yt-shorts { display: grid; grid-template-columns: repeat(auto-fill, minmax(370px, 1fr)); gap: 12px; }
+  @media (max-width: 480px) { .grid-yt-shorts { grid-template-columns: 1fr; } }
   .yt-card {
     background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
     overflow: hidden; display: flex; flex-direction: column;
     transition: transform 0.18s ease-out, border-color 0.18s ease;
   }
   .yt-card:hover { transform: translateY(-2px); border-color: rgba(148,163,184,0.3); }
+  .yt-card-short {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    overflow: hidden; display: flex; flex-direction: row; align-items: stretch;
+    transition: transform 0.16s ease-out, border-color 0.16s ease;
+  }
+  .yt-card-short:hover { transform: translateY(-2px); border-color: rgba(148,163,184,0.3); }
+  .yt-thumb-short {
+    width: 96px; flex-shrink: 0; background: #020617; overflow: hidden; position: relative;
+    aspect-ratio: 9 / 16;
+  }
+  .yt-thumb-short img {
+    width: 100%; height: 100%; object-fit: cover; display: block;
+    outline: 1px solid oklch(1 0 0 / 0.1); outline-offset: -1px;
+  }
   .yt-thumb { position: relative; aspect-ratio: 16 / 9; background: #020617; overflow: hidden; }
   .yt-thumb img {
     width: 100%; height: 100%; object-fit: cover; display: block;
     outline: 1px solid oklch(1 0 0 / 0.1); outline-offset: -1px;
   }
   .yt-thumb .float-badge { position: absolute; top: 10px; left: 10px; backdrop-filter: blur(8px); }
-  .yt-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
-  .yt-title { font-weight: 600; font-size: 14.5px; line-height: 1.35; text-wrap: balance; }
+  .yt-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 9px; flex: 1; min-width: 0; }
+  .yt-card-short .yt-body { padding: 11px 13px; gap: 7px; }
+  .yt-top-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .yt-title { font-weight: 600; font-size: 14.5px; line-height: 1.32; text-wrap: balance; }
+  .yt-card-short .yt-title { font-size: 13.5px; }
+  .yt-list-thumb { width: 72px; height: 40px; object-fit: cover; border-radius: 6px; display: block; outline: 1px solid oklch(1 0 0 / 0.1); outline-offset: -1px; background: #020617; }
+  .yt-list-thumb.short { width: 28px; height: 48px; }
+  .yt-list-actions { display: inline-flex; gap: 6px; align-items: center; }
   .yt-meta { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
   .yt-stats {
     display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--muted);
@@ -1198,6 +1335,22 @@ HTML = r"""<!doctype html>
 
   tr.clickable { cursor: pointer; }
   tr.clickable:hover { background: rgba(56, 189, 248, 0.06) !important; }
+  tr.clickable:focus-visible { outline: 2px solid var(--sky); outline-offset: -2px; }
+  .inline-ext {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: 500;
+    background: var(--surface-2); border: 1px solid var(--border);
+    color: var(--sky); text-decoration: none; white-space: nowrap;
+    transition: border-color 0.14s ease, color 0.14s ease;
+  }
+  .inline-ext:hover { border-color: var(--sky); }
+  .inline-ext:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+  .alert-list { display: flex; flex-direction: column; gap: 6px; }
+  .alert-item {
+    padding: 8px 10px; border-radius: 8px; font-size: 12.5px; line-height: 1.45;
+    background: rgba(250, 204, 21, 0.08); border: 1px solid rgba(250, 204, 21, 0.28);
+    color: #FEF08A; text-wrap: pretty;
+  }
 
   /* Video Detail Page */
   #video-page { display: none; animation: fadeIn 0.15s ease-out; }
@@ -1245,18 +1398,18 @@ HTML = r"""<!doctype html>
     outline: 1px solid oklch(1 0 0 / 0.1); outline-offset: -1px;
   }
 </style>
+<link rel="icon" href="/brand/avatar-my-channel.ico">
 </head>
 <body>
 <div class="wrap">
   <header>
     <div class="brand">
-      <div class="logo" aria-hidden="true">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>
-        </svg>
+      <div class="logo">
+        <img src="/brand/avatar-my-channel.png" alt="My YouTube Channel">
       </div>
       <div>
-        <h1><span id="ch-title">Channel</span><span class="handle-pill" id="ch-handle">@Channel</span></h1>
+        <h1><span id="ch-title">My YouTube Channel</span><span class="handle-pill" id="ch-handle">@MyChannel</span></h1>
+        <div class="slogan">Leaving the orbit of the obvious.</div>
         <p id="ch-sub">Carregando estado do canal...</p>
       </div>
     </div>
@@ -1278,7 +1431,7 @@ HTML = r"""<!doctype html>
   <section class="kpis">
     <div class="kpi green"><div class="lbl">Agendados no YouTube</div><div class="val" id="k-sched">-</div><div class="sub">Vídeos na fila do canal</div></div>
     <div class="kpi sky"><div class="lbl">MP4 Prontos</div><div class="val" id="k-ready">-</div><div class="sub">Aguardando agendamento</div></div>
-    <div class="kpi yellow"><div class="lbl">Re-renders / Alertas</div><div class="val" id="k-rerender">-</div><div class="sub">Precisam re-upload ou render</div></div>
+    <div class="kpi yellow"><div class="lbl">Re-renders / Alertas</div><div class="val" id="k-rerender">-</div><div class="sub" id="k-rerender-sub">Re-renders ou alertas de fato/retenção</div></div>
     <div class="kpi orange"><div class="lbl">Em Produção Ativa</div><div class="val" id="k-prod">-</div><div class="sub">Roteiro, áudio ou HTML</div></div>
   </section>
 
@@ -1288,6 +1441,7 @@ HTML = r"""<!doctype html>
       <button class="tab" onclick="setTab('pipe', this)">Etapas dos Episódios <span class="cnt" id="c-pipe">0</span></button>
       <button class="tab" onclick="setTab('yt', this)">YouTube <span class="cnt" id="c-yt">0</span></button>
       <button class="tab" onclick="setTab('dist', this)">Distribuição <span class="cnt" id="c-dist">0</span></button>
+      <button class="tab" onclick="setTab('tasks', this)">Tarefas <span class="cnt" id="c-tasks">0</span></button>
     </nav>
     <nav class="tabs" id="fmt-tabs" aria-label="Filtro de formato">
       <button class="tab active" onclick="setFormat('all', this)">Todos</button>
@@ -1316,13 +1470,39 @@ HTML = r"""<!doctype html>
     </div>
     <div id="pipe-table"></div>
   </section>
-  <section id="tab-yt" class="panel"></section>
+  <section id="tab-yt" class="panel">
+    <div id="yt-strip-wrap"></div>
+    <div class="yt-controls">
+      <div class="filters">
+        <select id="f-yt-status" onchange="renderYouTube()">
+          <option value="">Todos os status</option>
+          <option value="scheduled">Agendados</option>
+          <option value="public">Públicos</option>
+          <option value="private">Privados sem agenda</option>
+        </select>
+        <select id="f-yt-sort" onchange="renderYouTube()">
+          <option value="schedule">Ordenar: Próximo a sair</option>
+          <option value="recent">Ordenar: Mais recente</option>
+          <option value="views">Ordenar: Mais views</option>
+        </select>
+        <input id="f-yt-search" type="search" placeholder="Buscar título ou ID do vídeo..." oninput="renderYouTube()">
+      </div>
+      <nav class="tabs" id="yt-view-tabs" aria-label="Visualização YouTube">
+        <button class="tab active" data-view="grid" onclick="setYtView('grid', this)">Grade</button>
+        <button class="tab" data-view="list" onclick="setYtView('list', this)">Lista</button>
+      </nav>
+    </div>
+    <div id="yt-content"></div>
+  </section>
   <section id="tab-dist" class="panel">
     <div id="dist-summary"></div>
     <div id="dist-related"></div>
     <div class="section-head">
       <h3>Fila Multiplataforma</h3>
-      <span class="mono" id="dist-updated">ops/social_queue.json</span>
+      <div class="actions">
+        <span class="mono" id="dist-updated">ops/social_queue.json</span>
+        <button class="copy-btn" id="sync-social-btn" onclick="syncSocial()">Sincronizar Redes</button>
+      </div>
     </div>
     <div class="filters">
       <select id="f-dist-plat" onchange="renderDistribution()">
@@ -1333,14 +1513,49 @@ HTML = r"""<!doctype html>
       </select>
       <select id="f-dist-status" onchange="renderDistribution()">
         <option value="">Todos os status</option>
-        <option value="published">published</option>
-        <option value="scheduled">scheduled</option>
-        <option value="draft">draft</option>
-        <option value="blocked_auth">blocked_auth</option>
+        <option value="published">Publicado</option>
+        <option value="scheduled">Agendado</option>
+        <option value="draft">Rascunho</option>
+        <option value="blocked_auth">Auth pendente</option>
       </select>
       <input id="f-dist-search" type="search" placeholder="Buscar episódio, ID ou nota..." oninput="renderDistribution()">
     </div>
     <div id="dist-table"></div>
+  </section>
+  <section id="tab-tasks" class="panel">
+    <div id="tasks-summary"></div>
+    <div class="filters" style="margin-bottom:12px">
+      <input id="new-task-title" type="text" placeholder="+ Nova tarefa (ex: Revisar ep02 e agendar)..." style="min-width:260px;flex:2">
+      <select id="new-task-owner">
+        <option value="user">Você</option>
+        <option value="claude">Claude</option>
+        <option value="agency">Agência</option>
+      </select>
+      <select id="new-task-prio">
+        <option value="high">Alta</option>
+        <option value="medium" selected>Média</option>
+        <option value="low">Baixa</option>
+      </select>
+      <button class="primary" onclick="addTask()">+ Adicionar</button>
+    </div>
+    <div class="filters">
+      <select id="f-task-owner" onchange="renderTasks()">
+        <option value="">Todos os responsáveis</option>
+        <option value="user">Você (user)</option>
+        <option value="claude">Claude (claude)</option>
+        <option value="agency">Agência (agency)</option>
+      </select>
+      <select id="f-task-status" onchange="renderTasks()">
+        <option value="open">Abertas (pendentes / em andamento)</option>
+        <option value="">Todas</option>
+        <option value="in_progress">Em andamento</option>
+        <option value="pending">Pendente</option>
+        <option value="done">Concluída</option>
+      </select>
+      <input id="f-task-search" type="search" placeholder="Buscar tarefa ou ID..." oninput="renderTasks()">
+    </div>
+    <div id="tasks-table"></div>
+    <div id="tasks-routines"></div>
   </section>
   </div>
 
@@ -1500,9 +1715,12 @@ function renderPipe() {
       ? `<a href="${p.youtube.url}" target="_blank" onclick="event.stopPropagation()" style="color:var(--sky);text-decoration:none;font-weight:500">${p.youtube.id} ↗</a>`
       : '—';
 
-    return `<tr class="clickable" onclick="openVideo('${p.path.replace(/'/g, "\\'")}')">
-      <td><strong>${p.path}</strong>${p.mp4Name ? `<div class="mono">${p.mp4Name}</div>` : ''}</td>
-      <td><span class="kind-pill">${p.series}</span></td>
+    const alertBadge = (p.alerts && p.alerts.length)
+      ? ` <span class="badge b-warn" title="${escHtml(p.alerts.join('\n'))}">⚠ ${p.alerts.length} alerta${p.alerts.length > 1 ? 's' : ''}</span>`
+      : '';
+    return `<tr class="clickable" tabindex="0" data-path="${escHtml(p.path)}" onclick="openVideo(this.dataset.path)" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();openVideo(this.dataset.path);}">
+      <td><strong>${escHtml(p.path)}</strong>${alertBadge}${p.mp4Name ? `<div class="mono">${escHtml(p.mp4Name)}</div>` : ''}</td>
+      <td><span class="kind-pill">${escHtml(p.series)}</span></td>
       <td><div class="stepper">${chips}</div></td>
       <td>${badgeForStage(p.stage, p.stageLabel)}</td>
       <td class="mono">${agenda}</td>
@@ -1533,8 +1751,20 @@ function cleanCommentText(raw) {
   return escHtml(String(raw || '').replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, '').trim());
 }
 
+let YT_VIEW = 'grid';
+
+function setYtView(mode, btn) {
+  YT_VIEW = mode;
+  document.querySelectorAll('#yt-view-tabs .tab').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  renderYouTube();
+}
+
 function renderYouTube() {
-  const el = document.getElementById('tab-yt');
+  const stripEl = document.getElementById('yt-strip-wrap');
+  const contentEl = document.getElementById('yt-content');
+  if (!contentEl) return;
+
   const ch = STATE.youtube.channel || {};
   const ca = STATE.youtube.channelAnalytics || {};
   const subs = Number(ch.subscribers || 0);
@@ -1552,45 +1782,69 @@ function renderYouTube() {
         ? '<div class="yt-lag-note">Escopo yt-analytics.readonly pendente — rode python tools/yt_sync.py --auth-analytics.</div>'
         : '');
 
-  const summaryHtml = `<div class="yt-summary">
-    <div class="yt-summary-top">
-      <div class="yt-summary-stats">
-        <div class="yt-stat-box"><div class="lbl">Inscritos</div><div class="val">${fmtInt(subs)}</div></div>
-        <div class="yt-stat-box"><div class="lbl">Views Totais</div><div class="val">${fmtInt(totalViews)}</div></div>
-        <div class="yt-stat-box"><div class="lbl">Vídeos Públicos</div><div class="val">${fmtInt(videoCount)}</div></div>
-        <div class="yt-stat-box"><div class="lbl">Watch Time</div><div class="val">${fmtDec(watchHours)} <span>h · desde 2025-01-01</span></div></div>
+  if (stripEl) {
+    const wasOpen = Boolean(stripEl.querySelector('details[open]'));
+    stripEl.innerHTML = `<details class="yt-strip"${wasOpen ? ' open' : ''}>
+      <summary>
+        <div class="yt-strip-stats">
+          <span class="yt-strip-item"><strong>${fmtInt(subs)}</strong> inscritos</span>
+          <span class="yt-strip-item"><strong>${fmtInt(totalViews)}</strong> views</span>
+          <span class="yt-strip-item"><strong>${fmtInt(videoCount)}</strong> públicos</span>
+          <span class="yt-strip-item"><strong>${fmtDec(watchHours)} h</strong> assistidas</span>
+        </div>
+        <div class="yt-strip-right">
+          <span class="mono">YPP N1: ${fmtInt(subs)}/500 · ${fmtDec(watchHours)}/3.000 h</span>
+          <span class="mono">N2: ${fmtInt(subs)}/1.000 · ${fmtDec(watchHours)}/4.000 h</span>
+          <span class="yt-strip-caret">▸</span>
+        </div>
+      </summary>
+      <div class="yt-strip-body">
+        ${lagNote}
+        <div class="ypp-grid">
+          <div class="ypp-card">
+            <div class="ypp-head"><span>YPP Nível 1 (Clubes / Shopping)</span><span class="mono">Meta 500 · 3.000 h</span></div>
+            <div class="ypp-metric">
+              <div class="ypp-row"><span>Inscritos</span><span>${fmtInt(subs)}/500 (${pctPt(subs, 500)}%)</span></div>
+              <div class="ypp-bar"><div class="ypp-fill" style="width:${pctCss(subs, 500)}%"></div></div>
+            </div>
+            <div class="ypp-metric">
+              <div class="ypp-row"><span>Horas assistidas (desde 2025-01-01)</span><span>${fmtDec(watchHours)}/3.000 h (${pctPt(watchHours, 3000)}%)</span></div>
+              <div class="ypp-bar"><div class="ypp-fill orange" style="width:${pctCss(watchHours, 3000)}%"></div></div>
+            </div>
+          </div>
+          <div class="ypp-card">
+            <div class="ypp-head"><span>YPP Nível 2 (AdSense + Mid-Rolls)</span><span class="mono">Meta 1.000 · 4.000 h</span></div>
+            <div class="ypp-metric">
+              <div class="ypp-row"><span>Inscritos</span><span>${fmtInt(subs)}/1.000 (${pctPt(subs, 1000)}%)</span></div>
+              <div class="ypp-bar"><div class="ypp-fill" style="width:${pctCss(subs, 1000)}%"></div></div>
+            </div>
+            <div class="ypp-metric">
+              <div class="ypp-row"><span>Horas assistidas (desde 2025-01-01)</span><span>${fmtDec(watchHours)}/4.000 h (${pctPt(watchHours, 4000)}%)</span></div>
+              <div class="ypp-bar"><div class="ypp-fill orange" style="width:${pctCss(watchHours, 4000)}%"></div></div>
+            </div>
+          </div>
+        </div>
       </div>
-      ${lagNote}
-    </div>
-    <div class="ypp-grid">
-      <div class="ypp-card">
-        <div class="ypp-head"><span>YPP Nível 1 (Clubes / Shopping)</span><span class="mono">Meta 500 · 3.000 h</span></div>
-        <div class="ypp-metric">
-          <div class="ypp-row"><span>Inscritos</span><span>${fmtInt(subs)}/500 (${pctPt(subs, 500)}%)</span></div>
-          <div class="ypp-bar"><div class="ypp-fill" style="width:${pctCss(subs, 500)}%"></div></div>
-        </div>
-        <div class="ypp-metric">
-          <div class="ypp-row"><span>Horas assistidas (desde 2025-01-01)</span><span>${fmtDec(watchHours)}/3.000 h (${pctPt(watchHours, 3000)}%)</span></div>
-          <div class="ypp-bar"><div class="ypp-fill orange" style="width:${pctCss(watchHours, 3000)}%"></div></div>
-        </div>
-      </div>
-      <div class="ypp-card">
-        <div class="ypp-head"><span>YPP Nível 2 (AdSense + Mid-Rolls)</span><span class="mono">Meta 1.000 · 4.000 h</span></div>
-        <div class="ypp-metric">
-          <div class="ypp-row"><span>Inscritos</span><span>${fmtInt(subs)}/1.000 (${pctPt(subs, 1000)}%)</span></div>
-          <div class="ypp-bar"><div class="ypp-fill" style="width:${pctCss(subs, 1000)}%"></div></div>
-        </div>
-        <div class="ypp-metric">
-          <div class="ypp-row"><span>Horas assistidas (desde 2025-01-01)</span><span>${fmtDec(watchHours)}/4.000 h (${pctPt(watchHours, 4000)}%)</span></div>
-          <div class="ypp-bar"><div class="ypp-fill orange" style="width:${pctCss(watchHours, 4000)}%"></div></div>
-        </div>
-      </div>
-    </div>
-  </div>`;
+    </details>`;
+  }
 
-  const vids = (STATE.youtube.videos || []).filter(v => matchFormat(v.kind === 'long'));
+  const stFilter = (document.getElementById('f-yt-status') || {}).value || '';
+  const sortMode = (document.getElementById('f-yt-sort') || {}).value || 'schedule';
+  const q = ((document.getElementById('f-yt-search') || {}).value || '').toLowerCase().trim();
+
+  const statusKey = (v) => v.privacyStatus === 'public' ? 'public' : (v.publishAt ? 'scheduled' : 'private');
+  const vids = (STATE.youtube.videos || []).filter(v => {
+    if (!matchFormat(v.kind === 'long')) return false;
+    if (stFilter && statusKey(v) !== stFilter) return false;
+    if (q) {
+      const hay = `${v.title || ''} ${v.id || ''} ${v.episodeSlug || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
   if (!vids.length) {
-    el.innerHTML = summaryHtml + '<p style="color:var(--muted)">Nenhum vídeo encontrado para este filtro. Clique em "Sincronizar YouTube" ou troque o formato.</p>';
+    contentEl.innerHTML = '<p style="color:var(--muted);padding:12px 0">Nenhum vídeo encontrado para este filtro.</p>';
     return;
   }
 
@@ -1618,13 +1872,31 @@ function renderYouTube() {
   const icoLike = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg>';
   const icoMsg = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
 
-  const cards = vids.map(v => {
-    const isSched = Boolean(v.publishAt);
-    const statusBadge = v.privacyStatus === 'public'
-      ? '<span class="badge b-ready float-badge">Público</span>'
-      : isSched
-        ? `<span class="badge b-sched float-badge">Agendado · ${fmtDate(v.publishAt)}</span>`
-        : '<span class="badge b-warn float-badge">Privado</span>';
+  const sortVids = (list, secKey) => list.slice().sort((a, b) => {
+    if (sortMode === 'views') return Number(b.views || 0) - Number(a.views || 0);
+    if (sortMode === 'recent') return new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0);
+    if (secKey === 'scheduled') return new Date(a.publishAt || 0) - new Date(b.publishAt || 0);
+    return new Date(b.publishedAt || 0) - new Date(a.publishedAt || 0);
+  });
+
+  const thumbUrlFor = (v, linked) => (linked && linked.localThumbUrl) ? linked.localThumbUrl : (v.thumbnail || '');
+  const fmtDur = (sec) => {
+    const s = Number(sec || 0);
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return m > 0 ? `${m}:${String(r).padStart(2, '0')}` : `${r}s`;
+  };
+  const badgeForYt = (v, floating = false) => {
+    const fl = floating ? ' float-badge' : '';
+    if (v.privacyStatus === 'public') return `<span class="badge b-ready${fl}">Público</span>`;
+    if (v.publishAt) return `<span class="badge b-sched${fl}">Agendado · ${fmtDate(v.publishAt)}</span>`;
+    return `<span class="badge b-warn${fl}">Privado</span>`;
+  };
+
+  const renderCard = (v) => {
+    const linked = resolveEpisode(v);
+    const isShort = v.kind !== 'long';
+    const thumb = thumbUrlFor(v, linked);
     const likes = Number(v.likes || 0);
     const commentCnt = Number(v.comments || 0);
     const views = Number(v.views || 0);
@@ -1640,29 +1912,56 @@ function renderYouTube() {
            </div>
          </details>`
       : '';
-    const linked = resolveEpisode(v);
     const epBtn = linked
       ? `<button data-path="${escHtml(linked.path)}" onclick="openVideo(this.dataset.path)">Episódio</button>`
       : '';
     const rvPending = linked ? relatedPendingByShort[linked.path] : (v.episodeSlug ? relatedPendingByShort[v.episodeSlug] : null);
     const rvBadge = rvPending
-      ? `<span class="badge b-warn" title="Vincular Related Video no YouTube Studio">${rvPending.targetYtId ? `Related Video → ${escHtml(rvPending.targetYtId)}` : 'Related Video pendente'}</span>`
+      ? `<span class="badge b-warn" title="Vincular Related Video no YouTube Studio">${rvPending.targetYtId ? `Related → ${escHtml(rvPending.targetYtId)}` : 'Related pendente'}</span>`
       : '';
+
+    if (isShort) {
+      return `<div class="yt-card-short">
+        <div class="yt-thumb-short">
+          ${thumb ? `<img src="${escHtml(thumb)}" alt="" loading="lazy">` : ''}
+        </div>
+        <div class="yt-body">
+          <div class="yt-top-row">
+            ${badgeForYt(v, false)}
+            <span class="mono">${fmtDur(v.durationSeconds)}</span>
+          </div>
+          <div class="yt-title">${escHtml(v.title)}</div>
+          <div class="yt-stats">
+            <span title="Views">${icoEye} ${fmtInt(views)}</span>
+            <span title="Likes">${icoLike} ${fmtInt(likes)}</span>
+            <span title="Comentários">${icoMsg} ${fmtInt(commentCnt)}</span>
+            <span class="mono" style="margin-left:auto">${escHtml(v.id)}</span>
+          </div>
+          ${rvBadge ? `<div>${rvBadge}</div>` : ''}
+          ${commentsHtml}
+          <div class="yt-links">
+            ${epBtn}
+            <a href="${escHtml(v.url)}" target="_blank" rel="noopener">YT ↗</a>
+            <a href="https://studio.youtube.com/video/${encodeURIComponent(v.id)}/edit" target="_blank" rel="noopener">Studio ↗</a>
+          </div>
+        </div>
+      </div>`;
+    }
 
     return `<div class="yt-card">
       <div class="yt-thumb">
-        ${v.thumbnail ? `<img src="${escHtml(v.thumbnail)}" alt="">` : ''}
-        ${statusBadge}
+        ${thumb ? `<img src="${escHtml(thumb)}" alt="" loading="lazy">` : ''}
+        ${badgeForYt(v, true)}
       </div>
       <div class="yt-body">
         <div class="yt-title">${escHtml(v.title)}</div>
         <div class="yt-meta">
-          <span class="mono">${escHtml(v.id)} · ${escHtml(v.kind)} (${Number(v.durationSeconds || 0)}s)</span>
+          <span class="mono">${escHtml(v.id)} · ${fmtDur(v.durationSeconds)}</span>
         </div>
         <div class="yt-stats">
-          <span title="Views">${icoEye} ${views.toLocaleString('pt-BR')}</span>
-          <span title="Likes">${icoLike} ${likes.toLocaleString('pt-BR')}</span>
-          <span title="Comentários">${icoMsg} ${commentCnt.toLocaleString('pt-BR')}</span>
+          <span title="Views">${icoEye} ${fmtInt(views)}</span>
+          <span title="Likes">${icoLike} ${fmtInt(likes)}</span>
+          <span title="Comentários">${icoMsg} ${fmtInt(commentCnt)}</span>
         </div>
         ${rvBadge ? `<div>${rvBadge}</div>` : ''}
         ${commentsHtml}
@@ -1673,20 +1972,136 @@ function renderYouTube() {
         </div>
       </div>
     </div>`;
-  }).join('');
-  el.innerHTML = summaryHtml + `<div class="grid-yt">${cards}</div>`;
+  };
+
+  const renderListTable = (items) => {
+    const rows = items.map(v => {
+      const linked = resolveEpisode(v);
+      const isShort = v.kind !== 'long';
+      const thumb = thumbUrlFor(v, linked);
+      const rvPending = linked ? relatedPendingByShort[linked.path] : (v.episodeSlug ? relatedPendingByShort[v.episodeSlug] : null);
+      const dtLabel = v.publishAt ? fmtDate(v.publishAt) : fmtDate(v.publishedAt);
+      const canOpen = Boolean(linked);
+      return `<tr${canOpen ? ` class="clickable" tabindex="0" data-path="${escHtml(linked.path)}" onclick="openVideo(this.dataset.path)" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();openVideo(this.dataset.path);}"` : ''}>
+        <td>${thumb ? `<img class="yt-list-thumb${isShort ? ' short' : ''}" src="${escHtml(thumb)}" alt="" loading="lazy">` : '—'}</td>
+        <td>
+          <strong>${escHtml(v.title)}</strong>
+          <div class="mono">${escHtml(v.id)}${rvPending ? ` · <span style="color:#FDE047">Related → ${escHtml(rvPending.targetYtId || 'pendente')}</span>` : ''}</div>
+        </td>
+        <td><span class="kind-pill${!isShort ? ' long' : ''}">${isShort ? 'Short' : 'Longo'}</span></td>
+        <td class="mono">${fmtDur(v.durationSeconds)}</td>
+        <td class="mono">${dtLabel}</td>
+        <td class="mono">${fmtInt(v.views)}v · ${fmtInt(v.likes)}l · ${fmtInt(v.comments)}c</td>
+        <td><span class="yt-list-actions">
+          <a class="inline-ext" href="${escHtml(v.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">YT ↗</a>
+          <a class="inline-ext" href="https://studio.youtube.com/video/${encodeURIComponent(v.id)}/edit" target="_blank" rel="noopener" onclick="event.stopPropagation()">Studio ↗</a>
+        </span></td>
+      </tr>`;
+    }).join('');
+    return `<div class="table-wrap"><table>
+      <thead><tr><th>Capa</th><th>Título / ID</th><th>Formato</th><th>Dur.</th><th>Data</th><th>Métricas</th><th>Ações</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>`;
+  };
+
+  const sections = [
+    ['scheduled', 'Agendados', ''],
+    ['public', 'Públicos no ar', 'pub'],
+    ['private', 'Privados sem agenda', 'priv'],
+  ];
+
+  const htmlParts = [];
+  sections.forEach(([secKey, label, cls]) => {
+    const group = sortVids(vids.filter(v => statusKey(v) === secKey), secKey);
+    if (!group.length) return;
+    htmlParts.push(`<div class="yt-sec-head ${cls}"><h3>${label} <span class="badge b-muted">${group.length}</span></h3></div>`);
+    if (YT_VIEW === 'list') {
+      htmlParts.push(renderListTable(group));
+      return;
+    }
+    const longs = group.filter(v => v.kind === 'long');
+    const shorts = group.filter(v => v.kind !== 'long');
+    if (longs.length && shorts.length) {
+      htmlParts.push(`<div class="yt-sublabel">Longos (16:9) · ${longs.length}</div><div class="grid-yt">${longs.map(renderCard).join('')}</div>`);
+      htmlParts.push(`<div class="yt-sublabel">Shorts (9:16) · ${shorts.length}</div><div class="grid-yt-shorts">${shorts.map(renderCard).join('')}</div>`);
+    } else if (longs.length) {
+      htmlParts.push(`<div class="grid-yt">${longs.map(renderCard).join('')}</div>`);
+    } else {
+      htmlParts.push(`<div class="grid-yt-shorts">${shorts.map(renderCard).join('')}</div>`);
+    }
+  });
+
+  contentEl.innerHTML = htmlParts.join('');
+}
+
+function labelSocialStatus(st) {
+  if (st === 'published') return 'Publicado';
+  if (st === 'scheduled') return 'Agendado';
+  if (st === 'draft') return 'Rascunho';
+  if (st === 'blocked_auth') return 'Auth pendente';
+  return st || 'desconhecido';
 }
 
 function badgeForSocialStatus(st) {
-  if (st === 'published') return '<span class="badge b-ready">published</span>';
-  if (st === 'scheduled') return '<span class="badge b-sched">scheduled</span>';
-  if (st === 'draft') return '<span class="badge b-warn">draft</span>';
-  if (st === 'blocked_auth') return '<span class="badge b-crit">blocked_auth</span>';
-  return `<span class="badge b-muted">${escHtml(st || 'unknown')}</span>`;
+  const lbl = escHtml(labelSocialStatus(st));
+  if (st === 'published') return `<span class="badge b-ready">${lbl}</span>`;
+  if (st === 'scheduled') return `<span class="badge b-sched">${lbl}</span>`;
+  if (st === 'draft') return `<span class="badge b-warn">${lbl}</span>`;
+  if (st === 'blocked_auth') return `<span class="badge b-crit">${lbl}</span>`;
+  return `<span class="badge b-muted">${lbl}</span>`;
+}
+
+async function toggleRelated(shortPath, linked) {
+  await fetch('/api/related-toggle', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ shortPath, linked })
+  });
+  await loadState();
+}
+
+async function syncSocial() {
+  const btn = document.getElementById('sync-social-btn');
+  if (!btn) return;
+  const old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Sincronizando...';
+  try {
+    await fetch('/api/sync-social', { method: 'POST' });
+    await loadState();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+async function setTaskStatus(id, status) {
+  await fetch('/api/task-status', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, status })
+  });
+  await loadState();
+}
+
+async function addTask() {
+  const inp = document.getElementById('new-task-title');
+  const title = (inp && inp.value || '').trim();
+  if (!title) return;
+  const owner = (document.getElementById('new-task-owner') || {}).value || 'user';
+  const priority = (document.getElementById('new-task-prio') || {}).value || 'medium';
+  inp.value = '';
+  await fetch('/api/task-add', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title, owner, priority })
+  });
+  await loadState();
 }
 
 function badgeForRelatedStatus(r) {
   if (r.status === 'linked') return `<span class="badge b-ready">${escHtml(r.label)}</span>`;
+  if (r.status === 'linked_waiting') return `<span class="badge b-sched">${escHtml(r.label)}</span>`;
   if (r.status === 'pending_studio') return `<span class="badge b-warn">${escHtml(r.label)}</span>`;
   if (r.status === 'pending_upload') return `<span class="badge b-prod">${escHtml(r.label)}</span>`;
   return `<span class="badge b-muted">${escHtml(r.label)}</span>`;
@@ -1700,10 +2115,33 @@ function renderDistribution() {
   if (!sumEl || !relEl || !tblEl) return;
 
   const sq = STATE.socialQueue || { summary: {}, items: [] };
-  const summary = sq.summary || {};
+  const allItems = sq.items || [];
+  const fmtItems = allItems.filter(it => {
+    if (FORMAT_FILTER === 'long') return it.kind === 'long';
+    if (FORMAT_FILTER === 'short') return it.kind === 'short';
+    return true;
+  });
+  const hiddenPosts = allItems.filter(it => it.kind === 'post').length;
   const pipePaths = new Set((STATE.pipeline || []).map(p => p.path));
+
   if (updEl) {
-    updEl.textContent = `ops/social_queue.json · Atualizado: ${sq.updatedAt ? fmtDate(sq.updatedAt) : '—'}`;
+    const fmtHint = FORMAT_FILTER === 'all'
+      ? ''
+      : ` · Filtro ativo: ${FORMAT_FILTER === 'long' ? 'Longos' : 'Shorts'}${hiddenPosts ? ` (${hiddenPosts} post(s) do X oculto(s))` : ''}`;
+    updEl.textContent = `ops/social_queue.json · Atualizado: ${sq.updatedAt ? fmtDate(sq.updatedAt) : '—'}${fmtHint}`;
+  }
+
+  // Dynamic status filter options (rebuild only when changed)
+  const stSel = document.getElementById('f-dist-status');
+  if (stSel) {
+    const prevSt = stSel.value;
+    const knownSt = Array.from(new Set(allItems.map(it => String(it.status || 'unknown')))).sort();
+    const nextHtml = '<option value="">Todos os status</option>' + knownSt.map(s => `<option value="${escHtml(s)}">${escHtml(labelSocialStatus(s))}</option>`).join('');
+    if (stSel.dataset.optsKey !== nextHtml) {
+      stSel.innerHTML = nextHtml;
+      stSel.dataset.optsKey = nextHtml;
+      if (knownSt.includes(prevSt)) stSel.value = prevSt;
+    }
   }
 
   const platMeta = [
@@ -1711,16 +2149,24 @@ function renderDistribution() {
     ['tiktok', 'TikTok', 'tt'],
     ['x', 'X (Twitter)', 'x'],
   ];
+  const rawSummary = sq.summary || {};
   sumEl.innerHTML = `<div class="dist-grid">${platMeta.map(([key, label, cls]) => {
-    const ps = summary[key] || { total: 0, statuses: {}, blockedNote: null };
-    const isBlocked = (ps.statuses || {}).blocked_auth > 0;
-    const chips = Object.entries(ps.statuses || {})
-      .map(([k, v]) => `<span class="badge ${k === 'published' ? 'b-ready' : k === 'scheduled' ? 'b-sched' : k === 'draft' ? 'b-warn' : k === 'blocked_auth' ? 'b-crit' : 'b-muted'}">${escHtml(k)}: ${Number(v)}</span>`)
-      .join('') || '<span class="badge b-muted">0 itens</span>';
+    const pFiltered = fmtItems.filter(it => it.platform === key);
+    const statusMap = {};
+    pFiltered.forEach(it => {
+      const k = String(it.status || 'unknown');
+      statusMap[k] = (statusMap[k] || 0) + 1;
+    });
+    const baseNote = (rawSummary[key] || {}).blockedNote || null;
+    const noteCnt = Number((rawSummary[key] || {}).blockedNoteCount || 0);
+    const isBlocked = (statusMap.blocked_auth || 0) > 0;
+    const chips = Object.entries(statusMap)
+      .map(([k, v]) => `<span class="badge ${k === 'published' ? 'b-ready' : k === 'scheduled' ? 'b-sched' : k === 'draft' ? 'b-warn' : k === 'blocked_auth' ? 'b-crit' : 'b-muted'}">${escHtml(labelSocialStatus(k))}: ${Number(v)}</span>`)
+      .join('') || `<span class="badge b-muted">0 no filtro</span>`;
     return `<div class="dist-card ${isBlocked ? 'blocked' : cls}">
-      <div class="dist-card-head"><strong>${escHtml(label)}</strong><span class="val">${Number(ps.total || 0)}</span></div>
+      <div class="dist-card-head"><strong>${escHtml(label)}</strong><span class="val">${pFiltered.length}</span></div>
       <div class="dist-chips">${chips}</div>
-      ${ps.blockedNote ? `<div class="dist-note">${escHtml(ps.blockedNote)}</div>` : ''}
+      ${baseNote && isBlocked ? `<div class="dist-note">${escHtml(baseNote)}${noteCnt > 1 ? ` (+${noteCnt - 1} nota(s))` : ''}</div>` : ''}
     </div>`;
   }).join('')}</div>`;
 
@@ -1732,18 +2178,21 @@ function renderDistribution() {
       ? `<strong>${escHtml(r.shortPath)}</strong>`
       : escHtml(r.shortPath);
     const shortYt = r.shortYtId
-      ? `<span class="mono">${escHtml(r.shortYtId)} · ${escHtml(r.shortPrivacy || '')}</span>`
+      ? `<span class="mono">${escHtml(r.shortYtId)} · ${escHtml(r.shortPrivacy || '')}</span> <a class="inline-ext" href="https://studio.youtube.com/video/${encodeURIComponent(r.shortYtId)}/edit" target="_blank" rel="noopener" onclick="event.stopPropagation()">Studio ↗</a>`
       : '<span class="mono">não enviado</span>';
     const targetParts = [];
     if (r.targetPath) targetParts.push(escHtml(r.targetPath));
-    if (r.targetYtId) targetParts.push(`<span class="mono">${escHtml(r.targetYtId)}</span>`);
+    if (r.targetYtId) targetParts.push(`<span class="mono">${escHtml(r.targetYtId)}</span> <a class="inline-ext" href="https://studio.youtube.com/video/${encodeURIComponent(r.targetYtId)}/edit" target="_blank" rel="noopener" onclick="event.stopPropagation()">Studio ↗</a>`);
     const targetCell = targetParts.join('<br>') || '<span class="mono">—</span>';
-    return `<tr${canOpen ? ` class="clickable" data-path="${escHtml(r.shortPath)}" onclick="openVideo(this.dataset.path)"` : ''}>
+    const relBtn = r.status === 'linked'
+      ? `<button class="copy-btn" onclick="event.stopPropagation();toggleRelated('${escHtml(r.shortPath)}', false)">Desmarcar</button>`
+      : (r.shortYtId && r.targetYtId ? `<button class="copy-btn" onclick="event.stopPropagation();toggleRelated('${escHtml(r.shortPath)}', true)">Marcar ligado ✓</button>` : '');
+    return `<tr${canOpen ? ` class="clickable" tabindex="0" data-path="${escHtml(r.shortPath)}" onclick="openVideo(this.dataset.path)" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();openVideo(this.dataset.path);}"` : ''}>
       <td class="mono">${escHtml(r.date)}</td>
       <td>${shortCell}</td>
       <td>${targetCell}</td>
       <td>${shortYt}</td>
-      <td>${badgeForRelatedStatus(r)}</td>
+      <td>${badgeForRelatedStatus(r)}${relBtn ? `<div style="margin-top:6px">${relBtn}</div>` : ''}</td>
     </tr>`;
   }).join('');
 
@@ -1763,11 +2212,9 @@ function renderDistribution() {
   const platF = (document.getElementById('f-dist-plat') || {}).value || '';
   const stF = (document.getElementById('f-dist-status') || {}).value || '';
   const q = ((document.getElementById('f-dist-search') || {}).value || '').toLowerCase().trim();
-  const filtered = (sq.items || []).filter(it => {
+  const filtered = fmtItems.filter(it => {
     if (platF && it.platform !== platF) return false;
     if (stF && it.status !== stF) return false;
-    if (FORMAT_FILTER === 'long' && it.kind !== 'long') return false;
-    if (FORMAT_FILTER === 'short' && it.kind !== 'short') return false;
     if (q) {
       const hay = `${it.id || ''} ${it.episodeSlug || ''} ${it.externalId || ''} ${it.note || ''} ${it.text || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
@@ -1775,19 +2222,27 @@ function renderDistribution() {
     return true;
   });
 
+  window._DIST_TEXTS = [];
   const qRows = filtered.map(it => {
     const canOpen = it.episodeSlug && pipePaths.has(it.episodeSlug);
+    const copyParts = [];
+    if (it.text) {
+      const idx = window._DIST_TEXTS.push(String(it.text)) - 1;
+      copyParts.push(`<button class="copy-btn" data-tidx="${idx}" onclick="event.stopPropagation();copyText(this, window._DIST_TEXTS[Number(this.dataset.tidx)])">Copiar texto</button>`);
+    }
     const metaRight = it.externalId
-      ? `<span class="mono">${escHtml(it.externalId)}</span>`
+      ? (it.platform === 'youtube'
+          ? `<span class="mono">${escHtml(it.externalId)}</span> <a class="inline-ext" href="https://www.youtube.com/watch?v=${encodeURIComponent(it.externalId)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">YT ↗</a> <a class="inline-ext" href="https://studio.youtube.com/video/${encodeURIComponent(it.externalId)}/edit" target="_blank" rel="noopener" onclick="event.stopPropagation()">Studio ↗</a>`
+          : `<span class="mono">${escHtml(it.externalId)}</span>`)
       : (it.note ? `<div class="dist-cell-note">${escHtml(it.note)}</div>` : '<span class="mono">—</span>');
     const platLabel = it.platform === 'youtube' ? 'YouTube' : it.platform === 'tiktok' ? 'TikTok' : it.platform === 'x' ? 'X' : (it.platform || '—');
-    return `<tr${canOpen ? ` class="clickable" data-path="${escHtml(it.episodeSlug)}" onclick="openVideo(this.dataset.path)"` : ''}>
+    return `<tr${canOpen ? ` class="clickable" tabindex="0" data-path="${escHtml(it.episodeSlug)}" onclick="openVideo(this.dataset.path)" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();openVideo(this.dataset.path);}"` : ''}>
       <td class="mono">${fmtDate(it.scheduledFor)}</td>
       <td><span class="kind-pill">${escHtml(platLabel)}</span></td>
       <td class="mono">${escHtml(it.kind || '—')}</td>
       <td>${canOpen ? `<strong>${escHtml(it.episodeSlug)}</strong>` : escHtml(it.episodeSlug || it.id || '—')}</td>
       <td>${badgeForSocialStatus(it.status)}</td>
-      <td>${metaRight}</td>
+      <td>${metaRight}${copyParts.length ? `<div style="margin-top:6px">${copyParts.join(' ')}</div>` : ''}</td>
     </tr>`;
   }).join('');
 
@@ -1799,6 +2254,84 @@ function renderDistribution() {
       </table>
     </div>
   `;
+}
+
+function renderTasks() {
+  const sumEl = document.getElementById('tasks-summary');
+  const el = document.getElementById('tasks-table');
+  const routEl = document.getElementById('tasks-routines');
+  if (!el) return;
+  const ownerF = (document.getElementById('f-task-owner') || {}).value || '';
+  const stF = (document.getElementById('f-task-status') || {}).value;
+  const q = ((document.getElementById('f-task-search') || {}).value || '').toLowerCase().trim();
+  const tasks = STATE.tasks || [];
+
+  if (sumEl) {
+    const openUser = tasks.filter(t => t.owner === 'user' && t.status !== 'done').length;
+    const openClaude = tasks.filter(t => t.owner === 'claude' && t.status !== 'done').length;
+    const openAgency = tasks.filter(t => t.owner === 'agency' && t.status !== 'done').length;
+    const doneCnt = tasks.filter(t => t.status === 'done').length;
+    sumEl.innerHTML = `<div class="dist-grid" style="margin-bottom:14px">
+      <div class="dist-card x"><div class="dist-card-head"><strong>Você (Abertas)</strong><span class="val">${openUser}</span></div></div>
+      <div class="dist-card tt"><div class="dist-card-head"><strong>Claude (Abertas)</strong><span class="val">${openClaude}</span></div></div>
+      <div class="dist-card yt"><div class="dist-card-head"><strong>Concluídas</strong><span class="val">${doneCnt}</span></div><div class="dist-note">Agência abertas: ${openAgency}</div></div>
+    </div>`;
+  }
+
+  const pipePaths = (STATE.pipeline || []).map(p => p.path);
+  const filtered = tasks.filter(t => {
+    if (ownerF && t.owner !== ownerF) return false;
+    if (stF === 'open' && t.status === 'done') return false;
+    if (stF && stF !== 'open' && t.status !== stF) return false;
+    if (q) {
+      const hay = `${t.id || ''} ${t.owner || ''} ${t.title || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const rows = filtered.map(t => {
+    const stCls = t.status === 'done' ? 'b-ready' : t.status === 'in_progress' ? 'b-sched' : 'b-warn';
+    const stLabel = t.status === 'done' ? 'Concluída' : t.status === 'in_progress' ? 'Em andamento' : 'Pendente';
+    const prCls = t.priority === 'high' ? 'b-crit' : 'b-muted';
+    const prLabel = t.priority === 'high' ? 'Alta' : t.priority === 'low' ? 'Baixa' : 'Média';
+    const ownerLabel = t.owner === 'user' ? 'Você' : t.owner === 'claude' ? 'Claude' : t.owner === 'agency' ? 'Agência' : (t.owner || '—');
+    const titleStr = String(t.title || '');
+    const matchedEps = pipePaths.filter(p => titleStr.includes(p) || titleStr.includes(p.split('/').pop())).slice(0, 6);
+    const epChips = matchedEps.length
+      ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">${matchedEps.map(ep => `<button class="copy-btn" onclick="openVideo('${escHtml(ep)}')">${escHtml(ep)} ↗</button>`).join('')}</div>`
+      : '';
+    const actBtns = t.status === 'done'
+      ? `<button class="copy-btn" onclick="setTaskStatus('${escHtml(t.id)}','pending')">Reabrir</button>`
+      : `${t.status === 'pending' ? `<button class="copy-btn" onclick="setTaskStatus('${escHtml(t.id)}','in_progress')">Iniciar</button> ` : ''}<button class="copy-btn" onclick="setTaskStatus('${escHtml(t.id)}','done')">Concluir ✓</button>`;
+    return `<tr>
+      <td class="mono">${escHtml(t.id || '—')}</td>
+      <td><span class="kind-pill">${escHtml(ownerLabel)}</span></td>
+      <td><span class="badge ${prCls}">${escHtml(prLabel)}</span></td>
+      <td><span class="badge ${stCls}">${escHtml(stLabel)}</span></td>
+      <td style="text-wrap:pretty">${escHtml(titleStr)}${epChips}</td>
+      <td style="white-space:nowrap">${actBtns}</td>
+    </tr>`;
+  }).join('');
+
+  el.innerHTML = `
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>ID</th><th>Dono</th><th>Prioridade</th><th>Status</th><th>Tarefa (ops/tasks.json)</th><th>Ação</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="6">Nenhuma tarefa encontrada para esse filtro.</td></tr>'}</tbody>
+      </table>
+    </div>
+  `;
+
+  if (routEl) {
+    const routines = STATE.routines || [];
+    routEl.innerHTML = routines.length ? `
+      <div class="next-box" style="margin-top:16px">
+        <h3>Rotinas Automáticas (ops/tasks.json)</h3>
+        <ul>${routines.map(r => `<li><strong>${escHtml(r.id)}</strong> · <span class="mono">${escHtml(r.schedule || '')}</span> · ${escHtml(r.owner || '')} (${escHtml(r.status || '')})</li>`).join('')}</ul>
+      </div>
+    ` : '';
+  }
 }
 
 function renderAll() {
@@ -1823,7 +2356,9 @@ function renderAll() {
 
   document.getElementById('k-sched').textContent = `${c.scheduledYt}/${c.totalYt}`;
   document.getElementById('k-ready').textContent = c.readyUpload;
-  document.getElementById('k-rerender').textContent = c.reRender;
+  document.getElementById('k-rerender').textContent = (c.reRender || 0) + (c.contentAlerts || 0);
+  const krrSub = document.getElementById('k-rerender-sub');
+  if (krrSub) krrSub.textContent = `${c.reRender || 0} re-render(s) · ${c.contentAlerts || 0} alerta(s) de fato/retenção`;
   document.getElementById('k-prod').textContent = c.inProd;
 
   document.getElementById('c-cal').textContent = STATE.calendar.filter(s => matchFormat(s.kind.toLowerCase().includes('longo'))).length;
@@ -1835,6 +2370,8 @@ function renderAll() {
     if (FORMAT_FILTER === 'short') return it.kind === 'short';
     return true;
   }).length;
+  const tasksCnt = document.getElementById('c-tasks');
+  if (tasksCnt) tasksCnt.textContent = c.openTasks || 0;
 
   const rb = document.getElementById('render-banner');
   if (STATE.activeRender) {
@@ -1849,6 +2386,7 @@ function renderAll() {
   renderPipe();
   renderYouTube();
   renderDistribution();
+  renderTasks();
 }
 
 async function loadState() {
@@ -2080,6 +2618,8 @@ async function openVideo(relPath) {
               </div>
               ${c ? `<div style="margin-top:10px;font-size:12.5px;color:var(--muted)">${c.statusText}</div>` : ''}
             </div>
+            ${(p.alerts && p.alerts.length) ? `<div class="vp-card"><h3>Alertas antes de publicar (${p.alerts.length})</h3><div class="alert-list">${p.alerts.map(a => `<div class="alert-item">${esc(a)}</div>`).join('')}</div></div>` : ''}
+            ${(p.reviewNotes && p.reviewNotes.length) ? `<div class="vp-card"><h3>Notas de revisão (${p.reviewNotes.length})</h3><div class="alert-list">${p.reviewNotes.map(n => `<div class="alert-item" style="background:rgba(148,163,184,0.08);border-color:var(--border);color:#CBD5E1">${esc(n)}</div>`).join('')}</div></div>` : ''}
             <div class="vp-card"><h3>Portões (Gates 1–3)</h3>${gatesHtml}</div>
             <div class="vp-card"><h3>Miniaturas / Capas</h3>${thumbsHtml}</div>
           </div>
@@ -2141,51 +2681,59 @@ setInterval(loadState, 15000);
 
 class Handler(BaseHTTPRequestHandler):
     def _send(self, code: int, content_type: str, body: bytes):
-        self.send_response(code)
-        self.send_header("Content-Type", f"{content_type}; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", f"{content_type}; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
 
-    def _serve_media(self, rel_media: str):
-        clean = unquote(rel_media).lstrip("/")
+    def _serve_static(self, base_dir: Path, rel_path: str, cache_max_age: int = 0):
+        clean = unquote(rel_path).lstrip("/")
         if not clean or ".." in clean:
             self._send(403, "text/plain", b"Forbidden")
             return
-        target = (EPISODES_DIR / clean).resolve()
-        if not target.is_file() or EPISODES_DIR.resolve() not in target.parents:
+        target = (base_dir / clean).resolve()
+        if not target.is_file() or base_dir.resolve() not in target.parents:
             self._send(404, "text/plain", b"Not found")
             return
         ctype = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
         size = target.stat().st_size
         rng = self.headers.get("Range")
-        if rng and rng.startswith("bytes="):
-            parts = rng[6:].split("-", 1)
-            start = int(parts[0]) if parts[0] else 0
-            end = int(parts[1]) if len(parts) > 1 and parts[1] else size - 1
-            end = min(end, size - 1)
-            length = max(0, end - start + 1)
-            self.send_response(206)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Accept-Ranges", "bytes")
-            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-            self.send_header("Content-Length", str(length))
-            self.end_headers()
-            with target.open("rb") as f:
-                f.seek(start)
-                self.wfile.write(f.read(length))
-        else:
-            self.send_response(200)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Accept-Ranges", "bytes")
-            self.send_header("Content-Length", str(size))
-            self.end_headers()
-            with target.open("rb") as f:
-                while True:
-                    chunk = f.read(262144)
-                    if not chunk:
-                        break
-                    self.wfile.write(chunk)
+        try:
+            if rng and rng.startswith("bytes="):
+                parts = rng[6:].split("-", 1)
+                start = int(parts[0]) if parts[0] else 0
+                end = int(parts[1]) if len(parts) > 1 and parts[1] else size - 1
+                end = min(end, size - 1)
+                length = max(0, end - start + 1)
+                self.send_response(206)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+                self.send_header("Content-Length", str(length))
+                self.end_headers()
+                with target.open("rb") as f:
+                    f.seek(start)
+                    self.wfile.write(f.read(length))
+            else:
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Length", str(size))
+                if cache_max_age > 0:
+                    self.send_header("Cache-Control", f"public, max-age={cache_max_age}")
+                self.end_headers()
+                with target.open("rb") as f:
+                    while True:
+                        chunk = f.read(262144)
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
 
     def do_GET(self):
         parsed = urlparse(self.path)
@@ -2200,7 +2748,9 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._send(200, "application/json", json.dumps(detail).encode("utf-8"))
         elif parsed.path.startswith("/media/"):
-            self._serve_media(parsed.path[len("/media/"):])
+            self._serve_static(EPISODES_DIR, parsed.path[len("/media/"):])
+        elif parsed.path.startswith("/brand/"):
+            self._serve_static(BRAND_DIR, parsed.path[len("/brand/"):], cache_max_age=3600)
         else:
             self._send(200, "text/html", HTML.encode("utf-8"))
 
@@ -2216,6 +2766,67 @@ class Handler(BaseHTTPRequestHandler):
             _STATE_CACHE["data"] = None
             payload = {"ok": proc.returncode == 0, "out": proc.stdout, "err": proc.stderr}
             self._send(200 if proc.returncode == 0 else 500, "application/json", json.dumps(payload).encode("utf-8"))
+        elif self.path == "/api/sync-social":
+            outputs = []
+            for sname in ("yt_sync.py", "tiktok_sync.py", "x_sync.py"):
+                sp = ROOT / "tools" / sname
+                if sp.is_file():
+                    p = subprocess.run([sys.executable, str(sp)], cwd=str(ROOT), capture_output=True, text=True, timeout=45)
+                    outputs.append(f"{sname}: rc={p.returncode}")
+            _STATE_CACHE["data"] = None
+            self._send(200, "application/json", json.dumps({"ok": True, "out": "\n".join(outputs)}).encode("utf-8"))
+        elif self.path == "/api/related-toggle":
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length) or b"{}")
+            spath = str(body.get("shortPath") or "").strip()
+            linked = bool(body.get("linked"))
+            rfile = OPS_DIR / "related_links.json"
+            rdata = _read_json(rfile, {})
+            if not isinstance(rdata, dict):
+                rdata = {}
+            if linked:
+                rdata[spath] = True
+            else:
+                rdata.pop(spath, None)
+            rfile.write_text(json.dumps(rdata, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            _STATE_CACHE["data"] = None
+            self._send(200, "application/json", b'{"ok":true}')
+        elif self.path == "/api/task-status":
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length) or b"{}")
+            tid = str(body.get("id") or "").strip()
+            new_st = str(body.get("status") or "").strip()
+            if new_st not in ("pending", "in_progress", "done"):
+                self._send(400, "application/json", b'{"error":"invalid status"}')
+                return
+            tfile = OPS_DIR / "tasks.json"
+            tdata = _read_json(tfile, {})
+            for t in tdata.get("tasks", []):
+                if t.get("id") == tid:
+                    t["status"] = new_st
+                    break
+            tfile.write_text(json.dumps(tdata, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            _STATE_CACHE["data"] = None
+            self._send(200, "application/json", b'{"ok":true}')
+        elif self.path == "/api/task-add":
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length) or b"{}")
+            title = str(body.get("title") or "").strip()
+            if not title:
+                self._send(400, "application/json", b'{"error":"empty title"}')
+                return
+            owner = str(body.get("owner") or "user").strip()
+            prio = str(body.get("priority") or "medium").strip()
+            tfile = OPS_DIR / "tasks.json"
+            tdata = _read_json(tfile, {"tasks": []})
+            tasks = tdata.setdefault("tasks", [])
+            nums = [int(m.group(1)) for t in tasks for m in [re.match(r"M0-(\d+)$", str(t.get("id") or ""))] if m]
+            new_id = f"M0-{(max(nums) + 1) if nums else 1:02d}"
+            new_task = {"id": new_id, "owner": owner, "title": title, "status": "pending", "priority": prio}
+            tasks.insert(0, new_task)
+            tfile.write_text(json.dumps(tdata, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            _STATE_CACHE["data"] = None
+            self._send(200, "application/json", json.dumps({"ok": True, "task": new_task}).encode("utf-8"))
         elif self.path == "/api/start-render-queue":
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
                 sock.settimeout(0.4)

@@ -32,6 +32,8 @@ TOOL_MARKERS = {
     "remotion": ("remotion", "@remotion"),
     "gsap": ("gsap",),
     "threejs": ("three.min.js", "three.module.js", "THREE."),
+    "dashboard": ("dashboard", "streamlit", "gradio", "flask", "fastapi", "http.server"),
+    "publisher": ("yt_upload", "youtube.videos", "tiktok_upload", "x_post", "upload"),
 }
 
 
@@ -84,6 +86,8 @@ def scan_folder(target: Path) -> dict:
     scripts_found: list[str] = []
     docs_found: list[str] = []
     video_files: list[dict] = []
+    image_count = 0
+    dashboards_found: list[str] = []
     detected_tools: set[str] = set()
     auth_files: list[str] = []
 
@@ -118,8 +122,12 @@ def scan_folder(target: Path) -> dict:
             auth_files.append(rel)
         elif ext in (".mp4", ".mov", ".mkv") and len(video_files) < 60:
             video_files.append({"file": rel, "mb": round(size / 1e6, 1)})
+        elif ext in (".png", ".jpg", ".jpeg", ".webp", ".svg"):
+            image_count += 1
         elif ext in (".py", ".ps1", ".bat", ".sh") and len(scripts_found) < 80:
             scripts_found.append(rel)
+            if any(k in low_rel for k in ("dashboard", "panel", "ui", "app.py", "server.py")):
+                dashboards_found.append(rel)
         elif p.name in ("AGENTS.md", "CLAUDE.md", "README.md", "CHANNEL_CHARTER.md") or ("script" in p.name.lower() and ext in (".txt", ".md")):
             if len(docs_found) < 80:
                 docs_found.append(rel)
@@ -148,6 +156,8 @@ def scan_folder(target: Path) -> dict:
         "csvAnalytics": csv_reports,
         "sampleDocsAndScripts": docs_found[:30],
         "automationScripts": scripts_found[:30],
+        "dashboardsFound": dashboards_found[:15],
+        "imageFilesCount": image_count,
         "sampleVideos": video_files[:30],
         "authOrEnvFiles": auth_files,
     }
@@ -181,6 +191,7 @@ def main() -> int:
     if res["authOrEnvFiles"]:
         print("ATENÇÃO — credenciais detectadas:", ", ".join(res["authOrEnvFiles"]))
     print(f"Docs/roteiros amostra: {', '.join(res['sampleDocsAndScripts'][:12]) or '(nenhum)'}")
+    print(f"Imagens encontradas: {res['imageFilesCount']} | Dashboards: {', '.join(res['dashboardsFound']) or '(nenhum)'}")
     print(f"Vídeos amostra ({len(res['sampleVideos'])}): {', '.join(v['file'] for v in res['sampleVideos'][:8]) or '(nenhum)'}")
     return 0
 

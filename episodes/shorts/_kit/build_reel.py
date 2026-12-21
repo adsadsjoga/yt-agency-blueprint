@@ -72,6 +72,9 @@ def main(reel):
     comp.mkdir(exist_ok=True)
     for sid, s0, dur in scenes:
         src = (reel / "src" / f"{sid}.html").read_text(encoding="utf-8")
+        # @@include(name): shared snippet from <reel>/src or _kit/parts
+        while "@@include(" in src:
+            src = re.sub(r"@@include\(([\w.-]+)\)", lambda k: next(p for p in (reel / "src" / k[1], KIT / "parts" / k[1]) if p.exists()).read_text(encoding="utf-8"), src)
         m = re.match(r"\s*<!--css-->(.*)<!--html-->(.*)<!--js-->(.*)", src, re.S)
         if not m:
             sys.exit(f"{sid}: missing <!--css--> <!--html--> <!--js--> markers")

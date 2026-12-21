@@ -12,6 +12,7 @@ _blueprint_dist/
 .creator/
 
 # Heavy renders, HyperFrames build/cache dirs & Node deps
+**/renders/
 episodes/**/renders/
 episodes/**/.hyperframes/
 episodes/**/.media/
@@ -21,7 +22,23 @@ episodes/**/.waveform-cache/
 episodes/**/out/
 episodes/**/delivery/
 renders/
+render.lock
 node_modules/
+
+# Heavy episode binary media (keep scripts, words.json, HTML, specs, brand, research & _kit)
+episodes/_bgm_samples/
+episodes/**/*.wav
+episodes/**/*.mp3
+episodes/**/*.ogg
+episodes/**/*.mp4
+episodes/**/*.mov
+episodes/**/*.tif
+episodes/**/*.tiff
+episodes/**/*.jpg
+episodes/**/*.jpeg
+episodes/**/*.png
+episodes/**/*.webp
+!episodes/shorts/_kit/**
 
 # Python caches & virtualenvs
 __pycache__/
@@ -30,6 +47,7 @@ __pycache__/
 venv/
 
 # OS / IDE clutter
+.obsidian/workspace.json
 .DS_Store
 Thumbs.db
 desktop.ini

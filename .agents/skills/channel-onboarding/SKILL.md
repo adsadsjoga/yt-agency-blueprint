@@ -12,13 +12,14 @@ Seu objetivo NÃO é apagar o passado dela para impor regras genéricas: é **di
 
 ## Ordem Obrigatória de Execução
 
-### Fase 1 — Saúde do PC & Inventário da Pasta Antiga (Sem Estourar Contexto)
+### Fase 1 — Saúde do PC, Mapeamento de Pastas & Inventário (Sem Estourar Contexto)
 1. Rode `python tools/doctor.py` para checar Python, `ffmpeg`, `yt-dlp`, `node`, Chrome/Edge, Kokoro e skills instaladas.
-2. Localize a pasta antiga da operadora (em `_import/` ou no workspace adicional conectado) e rode **primeiro** o scanner leve:
+2. **Pergunte à operadora antes de sair supondo:** se ainda não estiver tudo mapeado, peça que ela liste **todas as pastas e documentos principais do projeto atual** (roteiros/textos, pasta de imagens, pasta de vídeos/renders, templates/formas de edição, scripts de publicação, skills próprias e eventual dashboard que ela já use).
+3. Para cada pasta informada (ou em `_import/`), rode **primeiro** o scanner leve:
    ```powershell
    python tools/inspect_legacy.py --path <caminho_da_pasta_antiga>
    ```
-3. **Regra de Preservação de Skills ("a pessoa também tem skills"):**
+4. **Regra de Preservação de Skills ("a pessoa também tem skills"):**
    - Leia apenas o cabeçalho/`SKILL.md` das skills descobertas na pasta antiga (ou em `~/.agents/skills/`).
    - **Nunca sobrescreva nem apague skills úteis da operadora.** Classifique cada skill dela em: **Manter como está**, **Integrar no fluxo dos Chefes/Estúdio**, ou **Substituir só se redundante**.
    - Se a pasta antiga contiver credenciais (`client_secret.json`, `token.json`, `.env`), confirme se pertencem ao canal certo antes de movê-las para `auth/`.
@@ -39,15 +40,19 @@ Seu objetivo NÃO é apagar o passado dela para impor regras genéricas: é **di
 ### Fase 3 — Diagnóstico do Canal & Matriz "Manter / Adaptar / Substituir"
 Analise os dados cruzados (Top Outliers vs. Flops, curva de retenção 30s/meio/fim, comentários reais, CTR, frequência e tempo de produção) e apresente:
 1. **Raio-X do Público & Acertos:** quem realmente assiste ao canal (pelos comentários e vídeos que mais trouxeram inscritos/watch time), quais temas puxam clique e quais derrubam retenção.
-2. **Anatomia do Workflow Atual:** como cada vídeo dela era feito (ferramentas, voz, ritmo visual, thumbnail, duração, gargalo de horas por vídeo).
+2. **Anatomia Completa do Workflow Atual (do Roteiro à Publicação):**
+   - **Como escreve o vídeo:** estrutura de roteiro, tom, tamanho, uso de hooks, prompts/skills de texto.
+   - **Como edita o vídeo:** ferramentas (`HyperFrames`, `CapCut`, `Premiere`, `DaVinci`, `FFmpeg`, `GSAP`, `Three.js`), uso de imagens/vídeos, ritmo visual e templates.
+   - **Como publica:** fluxo de título/descrição/tags, thumbnails, agendamento e plataformas.
+   - **Dashboard existente:** verificar se ela já tem algum dashboard/painel (`dashboardsFound` no `inspect_legacy.py`) para **juntar/unificar** com o `tools/dashboard.py` (`tools/abrir_dashboard.bat`).
 3. **Matriz de Decisão (para aprovação dela):**
    - **MANTER:** o que já gera clique/retenção ou dá velocidade (ex.: voz atual, estilo de capa vencedor, séries que o público pede, skills dela).
-   - **ADAPTAR:** trazer roteiros, metadados (`publish.json` / `UPLOAD_PACKS.md`), checks (`title.py`, `hookscore.py`, `slop_check.py`) e organização (`CALENDAR.md`, `tasks.json`).
+   - **ADAPTAR:** trazer roteiros, metadados (`publish.json` / `UPLOAD_PACKS.md`), checks (`title.py`, `hookscore.py`, `slop_check.py`), dashboard e organização (`CALENDAR.md`, `tasks.json`).
    - **SUBSTITUIR:** apenas os vazamentos comprovados (ex.: abertura lenta matando os 30s, título repetindo texto da capa, ausência de Open Loop, falta de constância).
 
-### Fase 4 — Reorganizar o Projeto & Concorrentes (Após OK da Operadora)
+### Fase 4 — Criar/Consolidar o Novo Projeto & Concorrentes (Após OK da Operadora)
 1. Preencha `channel.json` (nome, handle, idioma `en`, nicho, `playlists`, `voice`, `audio`, `theme`, `youtube.channelId`, `"studio": {"runner": "antigravity"}`) e `CHANNEL_CHARTER.md`.
-2. Migre/importe apenas os ativos e episódios ativos necessários (sem duplicar lixo pesado) e integre as **skills preservadas dela** em `.agents/skills/`.
+2. **Criar a base do novo projeto a partir do anterior:** puxe/organize informações, roteiros, **imagens**, **vídeos**, templates de edição e episódios ativos para a estrutura do canal (`episodes/`, `brand/`, `ops/`), integrando as **skills preservadas dela** em `.agents/skills/` e unificando qualquer dashboard dela no `tools/dashboard.py`.
 3. Levante **8–12 canais concorrentes** do nicho real dela em `research/competitors.json` e rode:
    ```powershell
    python research/fetch_competitors.py --limit 15 --top-videos 2 --comments 25
